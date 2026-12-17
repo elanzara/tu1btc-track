@@ -1,0 +1,46 @@
+<?php
+declare(strict_types=1);
+
+define('APP_ROOT', dirname(__DIR__));
+
+require APP_ROOT . '/vendor/autoload.php';
+require APP_ROOT . '/app/helpers.php';
+require APP_ROOT . '/app/db.php';
+require APP_ROOT . '/app/csrf.php';
+require APP_ROOT . '/app/users.php';
+require APP_ROOT . '/app/mailer.php';
+require APP_ROOT . '/app/two_factor.php';
+require APP_ROOT . '/app/auth.php';
+require APP_ROOT . '/app/markets.php';
+require APP_ROOT . '/app/futures.php';
+require APP_ROOT . '/app/futures_image.php';
+require APP_ROOT . '/app/feedback.php';
+
+date_default_timezone_set(config('app.timezone'));
+
+if (config('app.env') === 'local') {
+    error_reporting(E_ALL);
+    ini_set('display_errors', '1');
+} else {
+    error_reporting(E_ALL);
+    ini_set('display_errors', '0');
+    ini_set('log_errors', '1');
+}
+
+if (PHP_SAPI !== 'cli') {
+    header('X-Frame-Options: DENY');
+    header('X-Content-Type-Options: nosniff');
+    header('Referrer-Policy: same-origin');
+
+    ini_set('session.use_strict_mode', '1');
+    ini_set('session.use_only_cookies', '1');
+    session_name(config('security.session_name'));
+    session_set_cookie_params([
+        'lifetime' => 0,
+        'path'     => rtrim(config('app.base_url'), '/') . '/',
+        'secure'   => is_https(),
+        'httponly' => true,
+        'samesite' => 'Lax',
+    ]);
+    session_start();
+}

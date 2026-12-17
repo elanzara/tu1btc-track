@@ -1,0 +1,938 @@
+/* Trading futuros — bitácora de operaciones (datos guardados en el servidor vía futuros_api.php) */
+(function () {
+'use strict';
+
+var BOOT = window.FX_BOOT;
+if (!BOOT) return;
+
+var CFG = {
+  tolerancia: 0.02,   // 2 % de margen antes de marcar una infracción automática
+  activos: ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'XRPUSDT', 'BNBUSDT', 'DOGEUSDT'],
+  uiKey: 'fx_ui_v1'
+};
+var FLAGS = { risk: 'Riesgo por encima del máximo', maxops: 'Superó el límite diario de operaciones', dayloss: 'Límite de pérdida diaria superado', riskup: 'Aumentó el riesgo después de perder' };
+var RES = { WIN: 'Win', LOSS: 'Loss', BE: 'Break even' };
+var SETUPS = [['MECHA', 'Mecha'], ['ABC', 'ABC'], ['MECHA_ABC', 'Mecha + ABC'], ['OTROS', 'Otros']];
+function setupLabel(k) { for (var i = 0; i < SETUPS.length; i++) if (SETUPS[i][0] === k) return SETUPS[i][1]; return ''; }
+var MES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+var DIAS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
+var TABS = [['panel', 'Panel', 'fa-solid fa-table-cells-large'], ['log', 'Bitácora', 'fa-solid fa-list'], ['plan', 'Mi plan', 'fa-solid fa-sliders']];
+
+function $(id) { return document.getElementById(id); }
+
+/* ════════ estado ════════ */
+var S = BOOT.state;
+var UI = { tab: 'panel', filter: 'all' };
+try { var u = JSON.parse(localStorage.getItem(CFG.uiKey) || '{}'); if (u.tab) UI.tab = u.tab; if (u.filter) UI.filter = u.filter; } catch (e) {}
+function saveUI() { try { localStorage.setItem(CFG.uiKey, JSON.stringify(UI)); } catch (e) {} }
+
+function api(action, data) {
+  return fetch(BOOT.api, {
+    method: 'POST', credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': BOOT.csrf, 'Accept': 'application/json' },
+    body: JSON.stringify({ action: action, account: S.account, data: data || {} })
+  }).then(function (r) {
+    return r.json().catch(function () { return { ok: false, errors: ['Respuesta inválida del servidor.'] }; });
+  }, function () {
+    return { ok: false, errors: ['No se pudo conectar con el servidor. Revisá tu conexión.'] };
+  }).then(function (res) {
+    if (res.login) { window.location.reload(); }
+    if (res.ok && res.state) S = res.state;
+    return res;
+  });
+}
+
+/* ════════ utilidades ════════ */
+function r2(n) { return Math.round(n * 100) / 100; }
+function pad(n) { return n < 10 ? '0' + n : String(n); }
+function pl(n, a, b) { return n === 1 ? a : b; }
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function noDot(t) { return String(t || '').trim().replace(/\.$/, ''); }
+function nf(n, d) { return Math.abs(n).toLocaleString('es-AR', { minimumFractionDigits: d, maximumFractionDigits: d }); }
+function usd(n, d) { return (n < -0.004 ? '−' : '') + nf(n, d == null ? 2 : d); }
+function usdS(n, d) { return (n > 0.004 ? '+' : n < -0.004 ? '−' : '') + nf(n, d == null ? 2 : d); }
+function pc(n, d) { return (n < 0 ? '−' : '') + nf(n, d == null ? 1 : d) + '%'; }
+function pcS(n, d) { return (n > 0.004 ? '+' : n < -0.004 ? '−' : '') + nf(n, d == null ? 1 : d) + '%'; }
+function cls(n) { return n > 0.004 ? 'up' : n < -0.004 ? 'dn' : ''; }
+function U(html) { return html + ' <small>USDT</small>'; }
+// Acepta "1.234,56", "1,234.56", "15,5", "15.5", "1.500" (= 1500)
+function num(v) {
+  if (v === '' || v == null) return NaN;
+  if (typeof v === 'number') return v;
+  var t = String(v).trim().replace(/usdt|usd|[\s$%x]/gi, '');
+  if (!t) return NaN;
+  var neg = /^[-−]/.test(t); t = t.replace(/^[-−]/, '');
+  var lc = t.lastIndexOf(','), ld = t.lastIndexOf('.');
+  if (lc > -1 && ld > -1) t = lc > ld ? t.split('.').join('').replace(',', '.') : t.split(',').join('');
+  else if (lc > -1 || ld > -1) {
+    var parts = t.split(lc > -1 ? ',' : '.'), last = parts[parts.length - 1], head = parts[0];
+    t = (parts.length > 2 || (last.length === 3 && head.length >= 1 && head.length <= 3 && head !== '0')) ? parts.join('') : parts.join('.');
+  }
+  if (!/^\d+(\.\d+)?$/.test(t)) return NaN;
+  var n = Number(t);
+  return isFinite(n) ? (neg ? -n : n) : NaN;
+}
+function dkey(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+function todayKey() { return dkey(new Date()); }
+function dtLocal(ts) { var d = new Date(ts); return dkey(d) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes()); }
+function addDays(k, n) { var p = k.split('-'), d = new Date(+p[0], +p[1] - 1, +p[2]); d.setDate(d.getDate() + n); return dkey(d); }
+function fdate(k) { var p = String(k).split('-'); return +p[2] + ' ' + MES[+p[1] - 1]; }
+function wday(k) { var p = k.split('-'); return DIAS[new Date(+p[0], +p[1] - 1, +p[2]).getDay()]; }
+function fdt(ts) { var d = new Date(ts); return d.getDate() + ' ' + MES[d.getMonth()] + ' · ' + pad(d.getHours()) + ':' + pad(d.getMinutes()); }
+function fts(ts) { var d = new Date(ts); return d.getDate() + ' ' + MES[d.getMonth()] + ' ' + d.getFullYear() + ', ' + pad(d.getHours()) + ':' + pad(d.getMinutes()); }
+
+/* ════════ plan (con versiones) ════════ */
+function hasPlan() { return S.plans && S.plans.length > 0; }
+var NEWACC = false;   // creando una bitácora nueva (se muestra la configuración inicial)
+function account() { for (var i = 0; i < S.accounts.length; i++) if (S.accounts[i].id === S.account) return S.accounts[i]; return null; }
+function accName() { var a = account(); return a ? a.name : 'Trading futuros'; }
+function plan() { return S.plans[S.plans.length - 1]; }
+function planAt(ts) { var v = S.plans, p = v[0]; for (var i = 0; i < v.length; i++) if (v[i].from <= ts) p = v[i]; return p; }
+function autoRule(pv, k) { for (var i = 0; i < pv.rules.length; i++) if (pv.rules[i].auto === k) return pv.rules[i]; return null; }
+function ruleById(pv, id) { for (var i = 0; i < pv.rules.length; i++) if (pv.rules[i].id === id) return pv.rules[i]; return null; }
+
+/* ════════ cálculo ════════ */
+// Volumen nocional = margen × apalancamiento.
+function tradeVol(t) { return t.margin > 0 && t.lev > 0 ? r2(t.margin * t.lev) : 0; }
+
+function evaluate(extra) {
+  var P0 = S.plans[0], cap = P0.capital, peak = cap, dd = 0, ddPct = 0, days = {}, prev = null, list = [], byId = {}, tol = 1 + CFG.tolerancia;
+  var arr = S.trades.filter(function (t) { return !extra || t.id !== extra.id; });
+  if (extra) arr.push(extra);
+  arr.sort(function (a, b) { return a.ts - b.ts || a.created - b.created || a.id - b.id; });
+  arr.forEach(function (t, i) {
+    var date = t.dt.slice(0, 10), pv = planAt(t.ts), ds = days[date] || (days[date] = { n: 0, pnl: 0, cap0: cap, vol: 0, w: 0, l: 0 }), vol = tradeVol(t);
+    var ref = t.capRef > 0 ? t.capRef : cap, maxRisk = ref * pv.riskPct / 100, lim = ds.cap0 * pv.maxLossPct / 100, f = [];
+    var has = function (k) { return !!autoRule(pv, k); };
+    if (has('risk') && t.riskUsd > maxRisk * tol + 0.005) f.push('risk');
+    if (has('maxops') && ds.n + 1 > pv.maxOps) f.push('maxops');
+    if (has('dayloss') && lim > 0 && (-ds.pnl >= lim - 0.005 || -(ds.pnl + t.pnl) > lim * tol + 0.005)) f.push('dayloss');
+    if (has('riskup') && prev && prev.result === 'LOSS' && t.riskUsd > prev.riskUsd * tol + 0.005) f.push('riskup');
+    if (t.plan === false) f.push('self');
+    var e = { t: t, date: date, num: i + 1, pv: pv, capBefore: cap, ref: ref, maxRisk: maxRisk, riskPct: ref > 0 ? t.riskUsd / ref * 100 : 0, vol: vol, flags: f, inPlan: !f.length, dayN: ds.n + 1, dayLim: lim };
+    cap = r2(cap + t.pnl); e.capAfter = cap;
+    if (cap > peak) peak = cap;
+    if (peak - cap > dd + 0.001) { dd = r2(peak - cap); ddPct = peak > 0 ? dd / peak * 100 : 0; }
+    ds.n++; ds.pnl = r2(ds.pnl + t.pnl); ds.vol += vol; if (t.result === 'WIN') ds.w++; if (t.result === 'LOSS') ds.l++;
+    list.push(e); byId[t.id] = e; prev = t;
+  });
+  return { list: list, byId: byId, initial: P0.capital, capital: cap, dd: dd, ddPct: ddPct, days: days };
+}
+function errorsOf(e) {
+  var set = {};
+  e.flags.forEach(function (k) { if (k === 'self') return; var r = autoRule(e.pv, k); set[r ? noDot(r.text) : FLAGS[k]] = 1; });
+  if (e.t.plan === false) (e.t.broken || []).forEach(function (id) { var r = ruleById(e.pv, id); if (r) set[noDot(r.text)] = 1; });
+  var k = Object.keys(set);
+  if (!k.length && e.t.plan === false) k = ['No cumplió el plan (sin especificar)'];
+  return k;
+}
+function stats(L) {
+  var s = { n: L.length, w: 0, l: 0, be: 0, pnl: 0, gw: 0, gl: 0, vol: 0, inPlan: 0, rsum: 0, errs: {} };
+  L.forEach(function (e) {
+    var t = e.t;
+    if (t.result === 'WIN') s.w++; else if (t.result === 'LOSS') s.l++; else s.be++;
+    s.pnl += t.pnl; if (t.pnl > 0) s.gw += t.pnl; else s.gl -= t.pnl;
+    s.vol += e.vol;
+    if (e.inPlan) s.inPlan++;
+    s.rsum += e.riskPct;
+    errorsOf(e).forEach(function (x) { s.errs[x] = (s.errs[x] || 0) + 1; });
+  });
+  s.pnl = r2(s.pnl); s.vol = r2(s.vol);
+  s.wr = s.w + s.l ? s.w / (s.w + s.l) * 100 : null;
+  s.cmp = s.n ? s.inPlan / s.n * 100 : null;
+  s.avgRisk = s.n ? s.rsum / s.n : null;
+  // R de cada operación = P&L ÷ riesgo asumido (+3R = ganó 3 veces lo que arriesgó)
+  var rw = [], rl = [], rAll = [];
+  L.forEach(function (e) {
+    var t = e.t; if (!(t.riskUsd > 0)) return;
+    var r = t.pnl / t.riskUsd; rAll.push(r);
+    if (t.result === 'WIN' && r > 0) rw.push(r); else if (t.result === 'LOSS' && r < 0) rl.push(-r);
+  });
+  function avg(a) { return a.length ? a.reduce(function (x, y) { return x + y; }, 0) / a.length : null; }
+  s.avgWinR = avg(rw); s.avgLossR = avg(rl);
+  // R:R real = promedio R ganadoras ÷ promedio R perdedoras
+  s.rr = s.avgWinR != null && s.avgLossR > 0 ? s.avgWinR / s.avgLossR : null;
+  // Expectativa = promedio de R de todas las operaciones
+  s.exp = avg(rAll);
+  s.avgPnl = s.n ? s.pnl / s.n : null;
+  s.errList = Object.keys(s.errs).map(function (k) { return { label: k, n: s.errs[k] }; }).sort(function (a, b) { return b.n - a.n; });
+  return s;
+}
+
+/* ════════ navegación ════════ */
+function render() {
+  var on = hasPlan() && !NEWACC;
+  $('fx-top').hidden = !on; $('fx-bnav').hidden = !on;
+  $('fx-acc-n').textContent = accName();
+  ['ob', 'panel', 'log', 'plan'].forEach(function (k) { $('fx-v-' + k).hidden = true; });
+  if (!on) { $('fx-v-ob').hidden = false; renderOb(); return; }
+  if (!TABS.some(function (x) { return x[0] === UI.tab; })) UI.tab = 'panel';
+  var tab = UI.tab, E = evaluate(), s = stats(E.list);
+  $('fx-cap').innerHTML = usd(E.capital) + '<small>USDT</small>';
+  $('fx-day').textContent = 'Hoy · ' + wday(todayKey()) + ' ' + fdate(todayKey());
+  $('fx-tabs').innerHTML = TABS.map(function (x) { return '<button type="button" class="' + (tab === x[0] ? 'on' : '') + '" data-act="tab" data-v="' + x[0] + '"' + (tab === x[0] ? ' aria-current="page"' : '') + '>' + x[1] + '</button>'; }).join('');
+  var bn = [TABS[0], TABS[1], ['__fab'], TABS[2]];
+  $('fx-bnav').innerHTML = bn.map(function (x) { return x[0] === '__fab' ? '<button type="button" class="fab" data-act="new" aria-label="Registrar operación"><span><i class="fa-solid fa-plus"></i></span></button>' : '<button type="button" class="' + (tab === x[0] ? 'on' : '') + '" data-act="tab" data-v="' + x[0] + '"><i class="' + x[2] + '"></i>' + x[1] + '</button>'; }).join('');
+  var v = $('fx-v-' + tab); v.hidden = false;
+  if (tab === 'panel') renderPanel(v, E, s);
+  else if (tab === 'log') renderLog(v, E);
+  else renderPlan(v);
+}
+function go(tab) { UI.tab = tab; saveUI(); PD = null; render(); window.scrollTo(0, 0); }
+function head(k, h1, p, actions) { return '<div class="fx-head"><div><span class="fx-pill"><i></i>' + k + '</span><h1>' + h1 + '</h1>' + (p ? '<p>' + p + '</p>' : '') + '</div>' + (actions ? '<div class="fx-head-a">' + actions + '</div>' : '') + '</div>'; }
+function kpi(k, v, sm, c) { return '<div class="fx-kpi' + (c ? ' ' + c : '') + '"><span>' + k + '</span><b>' + v + '</b><small>' + sm + '</small></div>'; }
+function bgWrap(html) { return html; }
+var BTN_NEW = '<button type="button" class="fx-btn" data-act="new"><i class="fa-solid fa-plus"></i>Registrar operación</button>';
+
+/* ── bienvenida (configuración inicial del plan) ── */
+var PD = null;   // borrador del plan
+function newPD(base) {
+  var b = base || null;
+  return { name: b ? '' : (S.accounts.length ? '' : 'Mi cuenta'), capital: b ? String(b.capital).replace('.', ',') : '', riskPct: b ? String(b.riskPct).replace('.', ',') : '1', maxOps: b ? String(b.maxOps) : '5',
+    maxLossPct: b ? String(b.maxLossPct).replace('.', ',') : '3', note: '', rules: JSON.parse(JSON.stringify(b ? b.rules : BOOT.rules)) };
+}
+function renderOb() {
+  if (!PD) PD = newPD(null);
+  var back = NEWACC && hasPlan()
+    ? '<button type="button" class="fx-link" data-act="acc-cancel"><i class="fa-solid fa-arrow-left"></i> Volver a ' + esc(accName()) + '</button>'
+    : '<a class="fx-link" href="' + esc(BOOT.back) + '" style="text-decoration:none"><i class="fa-solid fa-arrow-left"></i> Mercado Crypto</a>';
+  $('fx-v-ob').innerHTML = bgWrap('<div class="fx-ob">' +
+    '<div>' + back +
+    '<div style="margin-top:22px"><span class="fx-pill"><i></i>Mercado Crypto · Futuros</span></div>' +
+    (NEWACC ? '<h1 class="fx-h1">Nueva <span class="gt">bitácora</span></h1>' +
+      '<p class="fx-lead">Cada bitácora tiene su propio capital, plan de riesgo y operaciones. Ideal para separar, por ejemplo, un reto de una cuenta real.</p>'
+    : '<h1 class="fx-h1">Trading <span class="gt">futuros</span></h1>' +
+      '<p class="fx-lead">Tu bitácora de trading: registrá cada operación de futuros, medí tu disciplina contra tu plan de riesgo y seguí la evolución de tu capital.</p>') +
+    '<ol class="fx-steps"><li><b>1</b><div><h4>Definí tu plan</h4><p>Riesgo por operación, límite diario de operaciones y pérdida máxima del día.</p></div></li>' +
+    '<li><b>2</b><div><h4>Registrá cada operación</h4><p>El volumen nocional, el P&amp;L y el cumplimiento se calculan solos.</p></div></li>' +
+    '<li><b>3</b><div><h4>Medí tu disciplina</h4><p>Cada operación se revisa contra tu plan y queda marcada si lo rompe.</p></div></li></ol></div>' +
+    '<div class="fx-card g"><span class="fx-k gd">Antes de empezar</span><h2 style="font-size:26px;margin:6px 0 4px">Configurá tu plan</h2><p class="fx-note" style="margin-bottom:16px">Tu plan es la referencia contra la que se revisa cada operación. Podés ajustarlo después: los cambios quedan en el historial.</p>' +
+    planFormHTML(false) +
+    '<div class="fx-err" id="fx-pf-err" style="margin-top:14px" hidden></div>' +
+    '<div style="margin-top:16px"><button type="button" class="fx-btn full" data-act="plan-review">Revisar y activar mi plan</button></div></div>' +
+  '</div>');
+  $('fx-pf-prev').innerHTML = planPreviewHTML();
+}
+function planFormHTML(isEdit) {
+  function inp(k, lab, unit, extra, help) { return '<div class="fx-fld"><label for="pf-' + k + '">' + lab + '</label><div class="fx-in"><input id="pf-' + k + '" data-pf="' + k + '" value="' + esc(PD[k]) + '" autocomplete="off" ' + (extra || '') + '/>' + (unit ? '<span>' + unit + '</span>' : '') + '</div>' + (help ? '<small>' + help + '</small>' : '') + '</div>'; }
+  return '<div class="fx-form">' +
+    (isEdit ? '' : '<div class="fx-fsec">Bitácora</div>' + inp('name', 'Nombre', '', 'maxlength="60" placeholder="Ej: Cuenta real, Reto 20 → 500"', 'Para distinguirla si llevás más de una gestión de riesgo.')) +
+    '<div class="fx-fsec">Capital</div>' +
+    inp('capital', 'Capital inicial', 'USDT', 'inputmode="decimal" placeholder="Ej: 1.000"' + (isEdit ? ' disabled' : ''), isEdit ? 'Fijo: es la base de todas tus métricas.' : 'El saldo de tu cuenta de futuros al empezar.') +
+    '<div class="fx-fsec">Gestión del riesgo</div>' +
+    '<div class="fx-f3">' + inp('riskPct', 'Riesgo máx. por operación', '%', 'inputmode="decimal"') + inp('maxOps', 'Máx. operaciones diarias', 'ops', 'inputmode="numeric"') + inp('maxLossPct', 'Pérdida máxima diaria', '%', 'inputmode="decimal"') + '</div>' +
+    (isEdit ? inp('note', 'Motivo del cambio', '', 'maxlength="160" placeholder="Opcional"') : '') +
+    '<div class="fx-fsec">Reglas personales del plan</div>' +
+    '<p class="fx-note">Las marcadas como <span class="fx-auto">Auto</span> se verifican solas con tus registros. Podés editarlas, quitarlas o agregar las tuyas.</p>' +
+    '<ul class="fx-rules" id="fx-pf-rules">' + rulesEdHTML() + '</ul>' +
+    '<button type="button" class="fx-link" data-act="pf-add" style="align-self:flex-start">+ Agregar regla</button>' +
+    '<div class="fx-prev" id="fx-pf-prev"></div>' +
+  '</div>';
+}
+function rulesEdHTML() {
+  return PD.rules.map(function (r, i) {
+    return '<li><div class="fx-in"><input data-pr="' + i + '" value="' + esc(r.text) + '" maxlength="120" placeholder="Escribí la regla" aria-label="Regla ' + (i + 1) + '"/>' + (r.auto ? '<span class="fx-auto">Auto</span>' : '') + '</div><button type="button" class="fx-x del" data-act="pf-del" data-i="' + i + '" aria-label="Quitar regla ' + (i + 1) + '">✕</button></li>';
+  }).join('');
+}
+function readPD() {
+  return { name: String(PD.name || '').trim(), capital: num(PD.capital), riskPct: num(PD.riskPct), maxOps: parseInt(PD.maxOps, 10), maxLossPct: num(PD.maxLossPct), note: PD.note,
+    rules: PD.rules.map(function (r) { return { id: r.id, text: String(r.text || '').trim(), auto: r.auto || null }; }).filter(function (r) { return r.text; }) };
+}
+function planErrors(c, isEdit) {
+  var e = [];
+  if (!isEdit) {
+    if (!c.name) e.push('Poné un nombre a la bitácora (ej. "Cuenta real" o "Reto 20 → 500").');
+    else if (S.accounts.some(function (a) { return a.name.toLowerCase() === c.name.toLowerCase(); })) e.push('Ya tenés una bitácora con ese nombre.');
+  }
+  if (!(c.capital > 0)) e.push('Ingresá tu capital inicial en USDT (mayor que 0).');
+  if (!(c.riskPct > 0 && c.riskPct <= 100)) e.push('El riesgo máximo por operación debe estar entre 0 y 100%.');
+  if (!(c.maxOps >= 1 && c.maxOps <= 100)) e.push('El máximo de operaciones diarias debe estar entre 1 y 100.');
+  if (!(c.maxLossPct > 0 && c.maxLossPct <= 100)) e.push('La pérdida máxima diaria debe estar entre 0 y 100%.');
+  if (c.maxLossPct > 0 && c.riskPct > 0 && c.maxLossPct < c.riskPct) e.push('La pérdida máxima diaria no puede ser menor que el riesgo de una sola operación.');
+  if (!c.rules.length) e.push('Dejá al menos una regla en tu plan.');
+  return e;
+}
+function planPreviewHTML() {
+  var c = readPD(), cap = c.capital > 0 ? c.capital : 0;
+  function cell(k, v, sm) { return '<div><small>' + k + '</small><b>' + v + '</b>' + (sm ? '<small>' + sm + '</small>' : '') + '</div>'; }
+  return '<span class="fx-k gd">Vista previa del plan</span>' +
+    '<div class="fx-prev-g">' + cell('Capital', cap ? usd(cap, 0) + ' USDT' : '—', 'inicial') +
+    cell('Riesgo máx.', c.riskPct > 0 ? pc(c.riskPct, 2) : '—', cap && c.riskPct > 0 ? '= ' + usd(cap * c.riskPct / 100) + ' USDT' : '') +
+    cell('Ops por día', c.maxOps >= 1 ? c.maxOps : '—', 'máximo') +
+    cell('Pérdida diaria', c.maxLossPct > 0 ? pc(c.maxLossPct, 2) : '—', cap && c.maxLossPct > 0 ? '= ' + usd(cap * c.maxLossPct / 100) + ' USDT' : '') +
+    cell('Reglas', c.rules.length, c.rules.filter(function (r) { return r.auto; }).length + ' automáticas') +
+    cell('Estrategia', 'Futuros', 'Crypto') + '</div>';
+}
+function planReview(isEdit) {
+  var c = readPD(), e = planErrors(c, isEdit), er = $('fx-pf-err');
+  if (e.length) { er.innerHTML = e.map(esc).join('<br>'); er.hidden = false; er.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
+  er.hidden = true;
+  openModal('<span class="fx-k gd">' + (isEdit ? 'Nueva versión del plan' : 'Revisá tu plan') + '</span><h3>' + (isEdit ? esc(accName()) + ' · Plan v' + (S.plans.length + 1) : esc(c.name)) + '</h3>' +
+    '<p>' + (isEdit ? 'Los cambios aplican a las operaciones que registres desde ahora. Las anteriores se siguen revisando con el plan que estaba activo.' : 'Esto es lo que se revisará en cada operación. Mantené estos límites visibles: ninguna meta justifica arriesgar más.') + '</p>' +
+    '<div class="fx-prev" style="margin-top:16px">' + planPreviewHTML() + '</div>' +
+    '<ul style="margin-top:14px">' + c.rules.map(function (r, i) { return '<li class="fx-kv"><span>' + (i + 1) + '. ' + esc(r.text) + '</span>' + (r.auto ? '<b><span class="fx-auto">Auto</span></b>' : '') + '</li>'; }).join('') + '</ul>' +
+    '<div class="fx-err" id="fx-m-err" style="margin-top:14px" hidden></div>' +
+    '<div class="fx-mbtns"><button type="button" class="fx-btn ghost sm" data-act="mclose">Volver a editar</button><button type="button" class="fx-btn sm" data-act="plan-activate" data-edit="' + (isEdit ? 1 : 0) + '">' + (isEdit ? 'Guardar cambios' : 'Activar plan') + '</button></div>');
+}
+function planActivate(btn, isEdit) {
+  var c = readPD();
+  btn.disabled = true;
+  api('plan_save', { create: !isEdit, name: c.name, capital: PD.capital, riskPct: PD.riskPct, maxOps: PD.maxOps, maxLossPct: PD.maxLossPct, note: c.note, rules: c.rules }).then(function (res) {
+    btn.disabled = false;
+    if (!res.ok) { var x = $('fx-m-err'); x.innerHTML = (res.errors || []).map(esc).join('<br>'); x.hidden = false; return; }
+    PD = null; C = null; NEWACC = false; closeModal(); UI.tab = isEdit ? 'plan' : 'panel'; UI.filter = 'all'; saveUI(); render(); window.scrollTo(0, 0);
+    toast(isEdit ? 'Plan actualizado' : 'Bitácora «' + accName() + '» creada', isEdit ? 'Versión ' + S.plans.length + ' guardada.' : 'Registrá cada operación apenas la cierres.');
+  });
+}
+
+/* ── bitácoras: elegir, crear, renombrar, eliminar ── */
+function openAccounts() {
+  openModal('<span class="fx-k gd">Trading futuros</span><h3>Tus bitácoras</h3>' +
+    '<p>Cada bitácora tiene su propio capital, plan de riesgo y operaciones.</p>' +
+    '<div class="fx-accl">' + S.accounts.map(function (a) {
+      var on = a.id === S.account, pnl = a.capital - a.initial;
+      return '<div class="fx-acci' + (on ? ' on' : '') + '">' +
+        '<button type="button" class="fx-acci-m" data-act="acc-go" data-id="' + a.id + '"' + (on ? ' aria-current="true"' : '') + '><b>' + esc(a.name) + (on ? '<em>Abierta</em>' : '') + '</b>' +
+        '<small>' + usd(a.capital) + ' USDT · <span class="' + cls(pnl) + '">' + usdS(pnl) + '</span> · ' + a.n + ' ' + pl(a.n, 'operación', 'operaciones') + '</small></button>' +
+        '<button type="button" class="fx-x" data-act="acc-ren" data-id="' + a.id + '" title="Renombrar" aria-label="Renombrar ' + esc(a.name) + '"><i class="fa-solid fa-pen"></i></button>' +
+        '<button type="button" class="fx-x del" data-act="acc-del" data-id="' + a.id + '" title="Eliminar" aria-label="Eliminar ' + esc(a.name) + '"><i class="fa-solid fa-trash"></i></button></div>';
+    }).join('') + '</div>' +
+    '<div class="fx-mbtns"><button type="button" class="fx-btn ghost sm" data-act="mclose">Cerrar</button><button type="button" class="fx-btn sm" data-act="acc-new"><i class="fa-solid fa-plus"></i>Nueva bitácora</button></div>');
+}
+function accById(id) { for (var i = 0; i < S.accounts.length; i++) if (S.accounts[i].id === id) return S.accounts[i]; return null; }
+function afterSwitch() { PD = null; C = null; NEWACC = false; UI.filter = 'all'; if (UI.tab !== 'plan' && UI.tab !== 'log') UI.tab = 'panel'; saveUI(); render(); window.scrollTo(0, 0); }
+function switchAccount(id) {
+  if (id === S.account) { closeModal(); return; }
+  api('account_select', { id: id }).then(function (res) {
+    if (!res.ok) { toast('No se pudo abrir la bitácora', (res.errors || []).join(' '), 'd'); return; }
+    closeModal(); afterSwitch(); toast('Bitácora «' + accName() + '»', 'Capital actual: ' + usd(account().capital) + ' USDT.');
+  });
+}
+function newAccount() { closeModal(); NEWACC = true; PD = null; render(); window.scrollTo(0, 0); }
+function renameAccount(id) {
+  var a = accById(id); if (!a) return;
+  openModal('<span class="fx-k gd">Renombrar bitácora</span><h3>' + esc(a.name) + '</h3>' +
+    '<div class="fx-fld" style="margin-top:14px"><label for="fx-acc-in">Nuevo nombre</label><div class="fx-in"><input id="fx-acc-in" maxlength="60" value="' + esc(a.name) + '" autocomplete="off"/></div></div>' +
+    '<div class="fx-err" id="fx-m-err" style="margin-top:14px" hidden></div>' +
+    '<div class="fx-mbtns"><button type="button" class="fx-btn ghost sm" data-act="acc">Volver</button><button type="button" class="fx-btn sm" data-act="acc-ren-ok" data-id="' + id + '">Guardar</button></div>');
+  var i = $('fx-acc-in'); i.focus(); i.select();
+}
+function renameAccountOk(btn, id) {
+  btn.disabled = true;
+  api('account_rename', { id: id, name: $('fx-acc-in').value }).then(function (res) {
+    btn.disabled = false;
+    if (!res.ok) { var x = $('fx-m-err'); x.innerHTML = (res.errors || []).map(esc).join('<br>'); x.hidden = false; return; }
+    render(); openAccounts(); toast('Bitácora renombrada', '');
+  });
+}
+function deleteAccount(id) {
+  var a = accById(id); if (!a) return;
+  confirmBox({ k: 'Eliminar bitácora', title: '¿Eliminar «' + a.name + '»?', yes: 'Eliminar bitácora', danger: true,
+    text: 'Se borran su plan y ' + (a.n ? 'sus ' + a.n + ' ' + pl(a.n, 'operación', 'operaciones') : 'su historial') + '. Tus otras bitácoras no se tocan. No se puede deshacer.',
+    onYes: function () {
+      return api('account_delete', { id: id }).then(function (res) {
+        if (!res.ok) { toast('No se pudo eliminar', (res.errors || []).join(' '), 'd'); return; }
+        afterSwitch(); toast('Bitácora eliminada', S.accounts.length ? 'Abierta: «' + accName() + '».' : 'Creá una nueva para seguir registrando.');
+      });
+    } });
+}
+
+/* ── panel principal ── */
+function riskState(E) {
+  var p = plan(), tk = todayKey(), d = E.days[tk] || { n: 0, pnl: 0, cap0: E.capital }, lim = d.cap0 * p.maxLossPct / 100, lossUsed = Math.max(0, -d.pnl);
+  var st = d.n >= p.maxOps || (lim > 0 && lossUsed >= lim - 0.005) ? 'd' : d.n === p.maxOps - 1 || (lim > 0 && lossUsed >= lim * 0.7) ? 'w' : 'ok';
+  return { p: p, d: d, lim: lim, lossUsed: lossUsed, st: st, txt: st === 'd' ? 'Límite diario alcanzado: no operes más hoy' : st === 'w' ? 'Cerca de tu límite diario' : 'Dentro de tus límites' };
+}
+/* Riesgo para el próximo trade: % del plan sobre el capital actual, ajustado por las reglas automáticas
+   (no subir el riesgo tras una pérdida, lo que queda de pérdida diaria, límite de operaciones del día). */
+function nextRisk(E) {
+  E = E || evaluate();
+  var p = plan(), rs = riskState(E), base = r2(E.capital * p.riskPct / 100), amt = base, why = [], stop = '';
+  var last = E.list.length ? E.list[E.list.length - 1].t : null;
+  if (autoRule(p, 'riskup') && last && last.result === 'LOSS' && last.riskUsd > 0 && last.riskUsd < amt) {
+    amt = last.riskUsd; why.push('Tu última operación fue pérdida con ' + nf(last.riskUsd, 2) + ' USDT de riesgo: tu plan dice no subirlo.');
+  }
+  if (autoRule(p, 'dayloss') && rs.lim > 0) {
+    var left = r2(rs.lim - rs.lossUsed);
+    if (left <= 0.004) stop = 'Llegaste a tu pérdida máxima del día (' + nf(rs.lim, 2) + ' USDT).';
+    else if (left < amt) { amt = left; why.push('Te quedan ' + nf(left, 2) + ' USDT de pérdida máxima para hoy.'); }
+  }
+  if (autoRule(p, 'maxops') && rs.d.n >= p.maxOps) stop = 'Ya hiciste ' + rs.d.n + ' de ' + p.maxOps + ' operaciones permitidas hoy.';
+  if (!(base > 0)) stop = 'Tu capital actual es 0 o negativo.';
+  return { amt: r2(Math.max(0, amt)), base: base, pct: p.riskPct, cap: E.capital, why: why, stop: stop };
+}
+function nextRiskHTML(E) {
+  var n = nextRisk(E), cut = !n.stop && n.amt < n.base - 0.004;
+  return '<div class="fx-nr' + (n.stop ? ' stop' : cut ? ' cut' : '') + '">' +
+    '<div class="fx-nr-m"><span class="fx-k gd">Riesgo para tu próximo trade</span>' +
+      (n.stop ? '<b class="fx-nr-v">No operes más hoy</b><p>' + esc(n.stop) + ' Mañana vuelve a ser ' + nf(n.base, 2) + ' USDT.</p>'
+        : '<b class="fx-nr-v">' + nf(n.amt, 2) + ' <small>USDT</small></b>' +
+          '<p>' + (cut ? 'Normalmente ' + nf(n.base, 2) + ' USDT (' + pc(n.pct, 2) + ' de tu capital), ajustado: ' + esc(n.why.join(' ')) : pc(n.pct, 2) + ' de tu capital actual (' + usd(n.cap) + ' USDT), según tu plan.') + '</p>') +
+    '</div><div class="fx-nr-a"><button type="button" class="fx-btn ghost sm" data-act="calc"><i class="fa-solid fa-calculator"></i>Calcular palanca</button>' + BTN_NEW.replace('fx-btn"', 'fx-btn sm"') + '</div></div>';
+}
+function renderPanel(v, E, s) {
+  var p = plan(), rs = riskState(E), first = String(BOOT.nombre || '').split(' ')[0];
+  var h = head('Panel · ' + esc(accName()), 'Hola, <span class="gt">' + esc(first) + '</span>', 'Plan v' + S.plans.length + ' · riesgo máx. ' + pc(p.riskPct, 2) + ' por operación · ' + p.maxOps + ' operaciones por día · pérdida diaria máx. ' + pc(p.maxLossPct, 2),
+    '<button type="button" class="fx-btn ghost sm" data-act="tab" data-v="log"><i class="fa-solid fa-list"></i>Bitácora</button>' + BTN_NEW);
+  var fb = BOOT.feedback;
+  if (fb) h += '<a class="fx-fb" href="' + esc(fb.url) + '"><span class="fx-fb-i"><i class="fa-regular fa-comments"></i></span><span class="fx-fb-b"><span class="fx-k gd">Nuevo feedback' + (fb.n > 1 ? ' · ' + fb.n + ' sin leer' : '') + ' · ' + esc(fb.author) + ' · ' + fdt(fb.at) + '</span><span class="fx-fb-m">' + esc(fb.msg) + '</span></span><span class="fx-link">Ver</span></a>';
+  h += nextRiskHTML(E);
+  // últimos 7 días
+  h += '<div class="fx-days">';
+  for (var i = 6; i >= 0; i--) {
+    var k = addDays(todayKey(), -i), d = E.days[k], isT = i === 0;
+    h += '<div class="fx-day' + (isT ? ' on' : '') + '"><span>' + (isT ? 'Hoy' : wday(k)) + ' · ' + fdate(k) + '</span><b class="' + (d ? cls(d.pnl) : '') + '">' + (d ? usdS(d.pnl) : '—') + '</b><small>' + (d ? d.n + ' ' + pl(d.n, 'op.', 'ops') + ' · ' + nf(d.vol, 0) + ' vol' : 'Sin operaciones') + '</small></div>';
+  }
+  h += '</div>';
+  var ret = E.initial ? s.pnl / E.initial * 100 : 0, cmpC = s.cmp == null ? '' : s.cmp >= 80 ? 'gd' : s.cmp >= 60 ? 'wr' : 'dn';
+  h += '<div class="fx-kpis">' +
+    kpi('Capital inicial', U(usd(E.initial)), 'Base del plan') +
+    kpi('Capital actual', U(usd(E.capital)), s.n ? '<span class="' + cls(s.pnl) + '">' + usdS(s.pnl) + '</span> desde el inicio' : 'Sin operaciones', 'g') +
+    kpi('P&amp;L acumulado', U('<span class="' + cls(s.pnl) + '">' + usdS(s.pnl) + '</span>'), '<span class="' + cls(ret) + '">' + pcS(ret, 2) + '</span> de rendimiento sobre el capital inicial') +
+    kpi('Operaciones', s.n, s.w + ' ganadas · ' + s.l + ' perdidas' + (s.be ? ' · ' + s.be + ' BE' : '')) +
+    kpi('Win rate', s.wr == null ? '—' : pc(s.wr, 0), 'Sin contar break even') +
+    kpi('R:R real', s.rr == null ? '—' : '<span class="' + (s.rr >= 1 ? 'up' : 'dn') + '">1:' + nf(s.rr, 2) + '</span>',
+      s.rr != null ? 'Ganadora +' + nf(s.avgWinR, 2) + 'R · perdedora −' + nf(s.avgLossR, 2) + 'R' : s.avgWinR != null ? 'Todavía sin pérdidas' : 'Promedio ganadoras ÷ perdedoras') +
+    kpi('Expectativa', s.exp == null ? '—' : '<span class="' + cls(s.exp) + '">' + (s.exp > 0.004 ? '+' : s.exp < -0.004 ? '−' : '') + nf(s.exp, 2) + 'R</span>',
+      s.exp == null ? 'Promedio de R por operación' : 'Por operación · ≈ ' + usdS(s.avgPnl) + ' USDT') +
+    kpi('Volumen nocional', U(nf(s.vol, 0)), 'Margen × apalancamiento', 'g') +
+    kpi('Drawdown máx.', E.dd > 0 ? '<span class="dn">−' + nf(E.dd, 2) + '</span>' : '0', E.dd > 0 ? '−' + pc(E.ddPct, 2) + ' desde el pico' : 'Sin caídas') +
+    kpi('Cumplimiento', s.cmp == null ? '—' : '<span class="' + cmpC + '">' + pc(s.cmp, 0) + '</span>', s.n ? s.inPlan + ' de ' + s.n + ' dentro del plan' : 'Sin operaciones') + '</div>';
+  // gráfica + riesgo
+  h += '<div class="fx-g2"><div class="fx-card"><div class="fx-ch"><h3>Evolución del capital</h3><span class="fx-tag">' + s.n + ' ' + pl(s.n, 'operación', 'operaciones') + '</span></div><div class="fx-chart" id="fx-ch-cap"></div></div>' +
+    '<div class="fx-card"><div class="fx-ch"><h3>Riesgo de hoy</h3><span class="fx-st ' + rs.st + '">' + rs.txt + '</span></div>' +
+    meter('Operaciones hoy', rs.d.n + ' / ' + rs.p.maxOps, rs.d.n / rs.p.maxOps, rs.d.n >= rs.p.maxOps ? 'd' : rs.d.n === rs.p.maxOps - 1 ? 'w' : '') +
+    meter('Pérdida del día', usd(rs.lossUsed) + ' / ' + usd(rs.lim) + ' USDT', rs.lim ? rs.lossUsed / rs.lim : 0, rs.lossUsed >= rs.lim - 0.005 && rs.lim > 0 ? 'd' : rs.lossUsed >= rs.lim * 0.7 ? 'w' : '') +
+    '<div style="margin-top:14px">' + kv('Riesgo máximo por operación', pc(p.riskPct, 2) + ' · ' + usd(E.capital * p.riskPct / 100) + ' USDT') +
+    kv('Riesgo promedio usado', s.avgRisk == null ? '—' : '<span class="' + (s.avgRisk > p.riskPct * (1 + CFG.tolerancia) ? 'dn' : '') + '">' + pc(s.avgRisk, 2) + '</span>') +
+    kv('P&amp;L de hoy', '<span class="' + cls(rs.d.pnl) + '">' + usdS(rs.d.pnl) + ' USDT</span>') + '</div>' +
+    '<p class="fx-sm">Tus límites siempre a la vista: ninguna meta justifica arriesgar más.</p></div></div>';
+  // cumplimiento + volumen
+  h += '<div class="fx-g2e"><div class="fx-card"><div class="fx-ch"><h3>Cumplimiento del plan</h3><button type="button" class="fx-link" data-act="filter-go" data-v="out">Ver fuera del plan</button></div>' +
+    '<div class="fx-big ' + cmpC + '">' + (s.cmp == null ? '—' : pc(s.cmp, 0)) + '</div><div class="fx-bar ' + (cmpC === 'dn' ? 'd' : cmpC === 'wr' ? 'w' : '') + '" style="margin:12px 0 4px"><i style="width:' + (s.cmp || 0) + '%"></i></div>' +
+    '<p class="fx-sm">' + (s.n ? s.inPlan + ' de ' + s.n + ' operaciones dentro del plan. Cumplimiento alto: 80% o más.' : 'Se calcula con tu primera operación.') + '</p>' +
+    (s.errList.length ? '<ul class="fx-errl">' + s.errList.slice(0, 3).map(function (x) { return '<li><div><span>' + esc(x.label) + '</span><b>×' + x.n + '</b></div><i style="width:' + Math.max(10, x.n / s.errList[0].n * 100) + '%"></i></li>'; }).join('') + '</ul>' : (s.n ? '<p class="fx-sm" style="color:var(--up)">Sin infracciones. Plan intacto.</p>' : '')) + '</div>' +
+    assetsCardHTML(E.list) + '</div>' + sidesCardHTML(E.list);
+  // recientes
+  var rec = byLoad(E.list).slice(0, 5);
+  h += '<div class="fx-sech"><h2>Últimas operaciones</h2><button type="button" class="fx-link" data-act="tab" data-v="log">Ver bitácora completa</button></div>' +
+    (rec.length ? '<div class="fx-list">' + rec.map(rowHTML).join('') + '</div>' : emptyOps());
+  v.innerHTML = bgWrap(h);
+  drawCap($('fx-ch-cap'), E);
+}
+// Agrupa operaciones por una clave y calcula cantidad, win rate y P&L de cada grupo
+function groupStats(L, keyFn) {
+  var g = {};
+  L.forEach(function (e) {
+    var k = keyFn(e.t), x = g[k] || (g[k] = { k: k, n: 0, w: 0, l: 0, pnl: 0 });
+    x.n++; x.pnl += e.t.pnl; if (e.t.result === 'WIN') x.w++; else if (e.t.result === 'LOSS') x.l++;
+  });
+  return Object.keys(g).map(function (k) { var x = g[k]; x.pnl = r2(x.pnl); x.wr = x.w + x.l ? x.w / (x.w + x.l) * 100 : null; return x; });
+}
+function wrTxt(x) { return x.wr == null ? '—' : pc(x.wr, 0); }
+/* Activos: cuáles operó, cuántas operaciones, win rate y P&L de cada uno */
+function assetsCardHTML(L) {
+  var A = groupStats(L, function (t) { return t.asset; }).sort(function (a, b) { return b.n - a.n || b.pnl - a.pnl; }), max = A.length ? A[0].n : 1, top = A.slice(0, 8);
+  var h = '<div class="fx-card g"><div class="fx-ch"><h3>Activos operados</h3><span class="fx-tag g">' + A.length + ' ' + pl(A.length, 'activo', 'activos') + '</span></div>';
+  if (!A.length) return h + '<div class="fx-chart-empty">Aparecen con tu primera operación.</div></div>';
+  h += '<div class="fx-at"><div class="fx-at-r fx-at-h"><span>Activo</span><span>Ops</span><span>Win rate</span><span>P&amp;L</span></div>' +
+    top.map(function (x) {
+      return '<div class="fx-at-r"><span><b>' + esc(x.k) + '</b><i style="width:' + Math.max(6, x.n / max * 100) + '%"></i></span><span>' + x.n + ' <small>' + pc(x.n / L.length * 100, 0) + '</small></span><span>' + wrTxt(x) + '</span><span class="' + cls(x.pnl) + '">' + usdS(x.pnl) + '</span></div>';
+    }).join('') + '</div>';
+  if (A.length > top.length) { var rest = A.slice(top.length), rn = 0, rp = 0; rest.forEach(function (x) { rn += x.n; rp += x.pnl; }); h += '<p class="fx-sm">Y ' + rest.length + ' ' + pl(rest.length, 'activo', 'activos') + ' más: ' + rn + ' ' + pl(rn, 'operación', 'operaciones') + ', <span class="' + cls(rp) + '">' + usdS(r2(rp)) + ' USDT</span>.</p>'; }
+  return h + '</div>';
+}
+/* Long vs Short: cantidad, win rate y P&L de cada dirección */
+function sidesCardHTML(L) {
+  var S2 = groupStats(L, function (t) { return t.side; }), by = {};
+  S2.forEach(function (x) { by[x.k] = x; });
+  function side(k, lab) {
+    var x = by[k] || { n: 0, w: 0, l: 0, pnl: 0, wr: null }, share = L.length ? x.n / L.length * 100 : 0;
+    return '<div class="fx-sd ' + (k === 'LONG' ? 'L' : 'S') + '"><div class="fx-sd-h"><em class="fx-side ' + (k === 'LONG' ? 'L' : 'S') + '">' + lab + '</em><span>' + x.n + ' ' + pl(x.n, 'operación', 'operaciones') + (L.length ? ' · ' + pc(share, 0) + ' del total' : '') + '</span></div>' +
+      '<div class="fx-sd-g"><div><small>Win rate</small><b>' + wrTxt(x) + '</b><small>' + x.w + ' G · ' + x.l + ' P</small></div><div><small>P&amp;L</small><b class="' + cls(x.pnl) + '">' + usdS(x.pnl) + '</b><small>USDT</small></div></div></div>';
+  }
+  return '<div class="fx-card" style="margin-top:1.25rem"><div class="fx-ch"><h3>Long vs Short</h3></div>' +
+    (L.length ? '<div class="fx-sds">' + side('LONG', 'LONG') + side('SHORT', 'SHORT') + '</div>' : '<div class="fx-chart-empty">Aparece con tu primera operación.</div>') + '</div>';
+}
+function meter(lab, val, frac, c) { return '<div class="fx-meter"><div class="fx-meter-h"><span>' + lab + '</span><b>' + val + '</b></div><div class="fx-bar ' + (c || '') + '"><i style="width:' + Math.round(Math.max(0, Math.min(1, frac)) * 100) + '%"></i></div></div>'; }
+function kv(k, v) { return '<div class="fx-kv"><span>' + k + '</span><b>' + v + '</b></div>'; }
+function emptyOps() { return '<div class="fx-empty"><h3>Todavía no hay operaciones</h3><p>Registrá tu primera operación de futuros. Las métricas, el volumen y el cumplimiento se actualizan solos.</p>' + BTN_NEW + '</div>'; }
+// Ratio riesgo/beneficio de una operación ganadora: ganancia ÷ riesgo asumido (50 de riesgo, 150 de ganancia → 1:3)
+function rrOf(t) {
+  if (t.result !== 'WIN' || !(t.riskUsd > 0) || !(t.pnl > 0)) return '';
+  var r = t.pnl / t.riskUsd;
+  return '1:' + nf(r, 2).replace(/,?0+$/, '');
+}
+// Listados: la última operación cargada arriba (por fecha de carga, no por fecha del trade)
+function byLoad(L) { return L.slice().sort(function (a, b) { return b.t.created - a.t.created || b.t.id - a.t.id; }); }
+function rowHTML(e) {
+  var t = e.t, er = errorsOf(e);
+  return '<button type="button" class="fx-row' + (e.inPlan ? '' : ' out') + '" data-act="edit" data-id="' + t.id + '" aria-label="Operación ' + e.num + '. Tocar para ver o editar.">' +
+    '<span class="fx-c-n"><b>#' + pad(e.num) + '</b><small>' + fdt(t.ts) + '</small></span>' +
+    '<span class="fx-c-a"><b><em class="fx-side ' + (t.side === 'LONG' ? 'L' : 'S') + '">' + t.side + '</em>' + esc(t.asset) + '</b><small>' + nf(t.margin, 2) + ' × ' + nf(t.lev, t.lev % 1 ? 1 : 0) + 'x' + (t.setup ? ' · <em class="fx-setup">' + esc(setupLabel(t.setup)) + '</em>' : '') + '</small></span>' +
+    '<span class="fx-c-v"><b>' + nf(e.vol, 0) + ' USDT</b><small>volumen nocional</small></span>' +
+    '<span class="fx-c-r"><b class="' + cls(t.pnl) + '">' + usdS(t.pnl) + '</b><small>' + RES[t.result] + (rrOf(t) ? ' · <em class="fx-rr" title="Ratio riesgo/beneficio: ganancia ÷ riesgo asumido">R:R ' + rrOf(t) + '</em>' : '') + '</small></span>' +
+    '<span class="fx-c-k">' + pc(e.riskPct, 2) + '<small>riesgo</small></span>' +
+    '<span class="fx-c-p">' + (e.inPlan ? '<em class="fx-tag u">Dentro del plan</em>' : '<em class="fx-tag d" title="' + esc(er.join(' · ')) + '">' + esc(er[0] || 'Fuera del plan') + (er.length > 1 ? ' +' + (er.length - 1) : '') + '</em>') + '</span>' +
+    '<span class="fx-c-c"><i class="fa-solid fa-chevron-right"></i></span></button>';
+}
+
+/* ── bitácora ── */
+var FILTERS = [['all', 'Todas'], ['win', 'Ganadas'], ['loss', 'Perdidas'], ['be', 'Break even'], ['long', 'Long'], ['short', 'Short'], ['out', 'Fuera del plan']];
+function fpass(f, e) { var t = e.t; return f === 'win' ? t.result === 'WIN' : f === 'loss' ? t.result === 'LOSS' : f === 'be' ? t.result === 'BE' : f === 'long' ? t.side === 'LONG' : f === 'short' ? t.side === 'SHORT' : f === 'out' ? !e.inPlan : true; }
+function renderLog(v, E) {
+  var f = UI.filter || 'all', L = byLoad(E.list.filter(function (e) { return fpass(f, e); }));
+  var h = head('Bitácora · ' + esc(accName()), 'Tus <span class="gt">operaciones</span>', 'Cada operación se revisa contra el plan que estaba activo en ese momento. Tocá una operación para editarla o eliminarla: todas las métricas se recalculan.', BTN_NEW);
+  if (E.list.length) {
+    h += '<div class="fx-filt">' + FILTERS.map(function (x) { var n = E.list.filter(function (e) { return fpass(x[0], e); }).length; return '<button type="button" class="fx-chip ' + (f === x[0] ? 'on' : '') + '" data-act="filter" data-v="' + x[0] + '">' + x[1] + ' <em>' + n + '</em></button>'; }).join('') + '</div>';
+    h += L.length ? '<div class="fx-list">' + L.map(rowHTML).join('') + '</div>' : '<div class="fx-empty"><h3>Sin resultados</h3><p>No hay operaciones con este filtro.</p></div>';
+    h += '<p class="fx-disc"><b>Volumen nocional</b> = margen × apalancamiento, calculado automáticamente. <b>Riesgo</b> = riesgo asumido sobre el capital de referencia.</p>';
+  } else h += emptyOps();
+  v.innerHTML = bgWrap(h);
+}
+
+/* ── mi plan ── */
+function renderPlan(v) {
+  var p = plan();
+  if (!PD) PD = newPD(p);
+  var h = head(esc(accName()) + ' · Plan v' + S.plans.length, 'Tu plan de <span class="gt">riesgo</span>', 'Si cambiás el plan se guarda una versión nueva: las operaciones anteriores se siguen revisando con el plan que estaba vigente.');
+  h += '<div class="fx-g2"><div class="fx-card g"><span class="fx-k gd">Editar plan</span><h2 style="font-size:22px;margin:6px 0 16px">Límites y reglas</h2>' + planFormHTML(true) +
+    '<div class="fx-err" id="fx-pf-err" style="margin-top:14px" hidden></div>' +
+    '<div style="display:flex;gap:10px;margin-top:16px;flex-wrap:wrap"><button type="button" class="fx-btn" data-act="plan-review-edit">Guardar nueva versión</button><button type="button" class="fx-btn ghost" data-act="plan-reset">Descartar cambios</button></div></div>' +
+    '<div class="fx-card"><div class="fx-ch"><h3>Historial del plan</h3><span class="fx-tag">' + S.plans.length + ' ' + pl(S.plans.length, 'versión', 'versiones') + '</span></div><ul class="fx-hist">' +
+    S.plans.slice().reverse().map(function (x, i) {
+      return '<li><b>v' + (S.plans.length - i) + ' · ' + esc(x.note) + '</b><span>' + fts(x.at) + '</span><span>Riesgo ' + pc(x.riskPct, 2) + ' · ' + x.maxOps + ' ops/día · pérdida diaria ' + pc(x.maxLossPct, 2) + ' · ' + x.rules.length + ' ' + pl(x.rules.length, 'regla', 'reglas') + '</span></li>';
+    }).join('') + '</ul></div></div>';
+  v.innerHTML = bgWrap(h);
+  $('fx-pf-prev').innerHTML = planPreviewHTML();
+}
+
+/* ════════ gráficas ════════ */
+function drawCap(el, E) {
+  if (!el) return;
+  if (!E.list.length) { el.innerHTML = '<div class="fx-chart-empty">La curva de tu capital aparece con tu primera operación.</div>'; return; }
+  var pts = [{ v: E.initial, bad: false }].concat(E.list.map(function (e) { return { v: e.capAfter, bad: !e.inPlan }; }));
+  var W = Math.max(280, Math.round(el.clientWidth || 600)), H = 240, l = 56, r = 64, t = 14, b = 26;
+  var mn = Math.min.apply(null, pts.map(function (p) { return p.v; })), mx = Math.max.apply(null, pts.map(function (p) { return p.v; }));
+  if (mx - mn < 1) { mx += 1; mn -= 1; }
+  var pd = (mx - mn) * 0.12; mn -= pd; mx += pd;
+  function X(i) { return l + (pts.length === 1 ? 0 : i * (W - l - r) / (pts.length - 1)); }
+  function Y(v) { return t + (mx - v) * (H - t - b) / (mx - mn); }
+  var o = '<svg viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H + '" role="img" aria-label="Evolución del capital"><defs><linearGradient id="fxArea" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff9000" stop-opacity=".28"/><stop offset="1" stop-color="#ff9000" stop-opacity="0"/></linearGradient></defs>';
+  for (var g = 0; g <= 4; g++) { var gv = mn + (mx - mn) * g / 4, gy = Y(gv); o += '<line class="c-grid" x1="' + l + '" x2="' + (W - r) + '" y1="' + gy.toFixed(1) + '" y2="' + gy.toFixed(1) + '"/><text class="c-lbl" x="' + (l - 8) + '" y="' + (gy + 3.5).toFixed(1) + '" text-anchor="end">' + nf(gv, 0) + '</text>'; }
+  o += '<line class="c-base" x1="' + l + '" x2="' + (W - r) + '" y1="' + Y(E.initial).toFixed(1) + '" y2="' + Y(E.initial).toFixed(1) + '"/>';
+  var d = pts.map(function (p, i) { return (i ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(p.v).toFixed(1); }).join(' ');
+  o += '<path d="' + d + ' L' + X(pts.length - 1).toFixed(1) + ' ' + (H - b) + ' L' + l + ' ' + (H - b) + ' Z" fill="url(#fxArea)"/>';
+  o += '<path class="c-line" d="' + d + '"/>';
+  if (pts.length <= 60) pts.forEach(function (p, i) { if (i) o += p.bad ? '<circle class="c-bad" cx="' + X(i).toFixed(1) + '" cy="' + Y(p.v).toFixed(1) + '" r="3.6"/>' : '<circle class="c-pt" cx="' + X(i).toFixed(1) + '" cy="' + Y(p.v).toFixed(1) + '" r="2.8"/>'; });
+  var lp = pts[pts.length - 1];
+  o += '<text class="c-last" x="' + (X(pts.length - 1) + 8).toFixed(1) + '" y="' + (Y(lp.v) + 4).toFixed(1) + '">' + nf(lp.v, 0) + '</text>';
+  o += '<text class="c-lbl" x="' + l + '" y="' + (H - 6) + '">Inicio</text><text class="c-lbl" x="' + (W - r) + '" y="' + (H - 6) + '" text-anchor="end">Op. #' + (pts.length - 1) + '</text>';
+  el.innerHTML = o + '</svg>';
+}
+
+/* ════════ registro de operaciones ════════ */
+var D = null;
+function openTrade(id) {
+  var E = evaluate();
+  if (id) {
+    var e = E.byId[id]; if (!e) return; var t = e.t;
+    D = { id: t.id, num: e.num, dt: t.dt, asset: t.asset, side: t.side, capRef: String(t.capRef).replace('.', ','), margin: String(t.margin).replace('.', ','), lev: String(t.lev).replace('.', ','),
+      entry: decP(t.entry), sl: decP(t.sl),
+      result: t.result, pnl: String(t.result === 'BE' ? t.pnl : Math.abs(t.pnl)).replace('.', ','), risk: String(t.riskUsd).replace('.', ','), plan: t.plan, broken: (t.broken || []).slice(), setup: t.setup || '', notes: t.notes || '', created: t.created };
+  } else {
+    var last = S.trades.length ? S.trades.reduce(function (a, b) { return b.created > a.created ? b : a; }) : null;
+    D = { id: null, num: null, dt: dtLocal(Date.now()), asset: last ? last.asset : CFG.activos[0], side: '', capRef: String(E.capital).replace('.', ','), margin: '', lev: last ? String(last.lev).replace('.', ',') : '',
+      entry: '', sl: '', result: '', pnl: '', risk: '', plan: null, broken: [], setup: '', notes: '', created: null };
+  }
+  var dr = $('fx-dr'); dr.hidden = false; $('fx-db').scrollTop = 0; drawForm(); syncLock();
+  requestAnimationFrame(function () { requestAnimationFrame(function () { dr.classList.add('on'); }); });
+}
+function closeTrade() { var dr = $('fx-dr'); dr.classList.remove('on'); setTimeout(function () { dr.hidden = true; D = null; syncLock(); }, 300); }
+function syncLock() { document.documentElement.style.overflow = (!$('fx-dr').hidden || !$('fx-cdr').hidden || !$('fx-modal').hidden) ? 'hidden' : ''; }
+var OPC = '<span style="font-weight:500;color:var(--tx3)">(opcional)</span>';
+function fld(lab, inner, id, help) { return '<div class="fx-fld">' + (id ? '<label for="' + id + '">' + lab + '</label>' : '<span class="fx-fl">' + lab + '</span>') + inner + (help ? '<small>' + help + '</small>' : '') + '</div>'; }
+// Marca de campo: 'ai' = completado desde la imagen, 'miss' = la imagen no lo trae (completalo a mano)
+function aiCls(k) { return D.aiF && D.aiF[k] ? ' ai' : D.aiM && D.aiM[k] ? ' miss' : ''; }
+function tin(k, attrs, unit) { return '<div class="fx-in' + aiCls(k) + '"><input id="tf-' + k + '" data-tf="' + k + '" value="' + esc(D[k]) + '" autocomplete="off" ' + (attrs || '') + '/>' + (unit ? '<span>' + unit + '</span>' : '') + '</div>'; }
+function segT(k, opts) { return '<div class="fx-seg' + aiCls(k) + '" role="group">' + opts.map(function (o) { var on = k === 'plan' ? (D.plan === true && o[0] === '1') || (D.plan === false && o[0] === '0') : D[k] === o[0]; return '<button type="button" class="' + (on ? 'on ' + o[2] : '') + '" aria-pressed="' + on + '" data-act="tset" data-k="' + k + '" data-v="' + o[0] + '">' + o[1] + '</button>'; }).join('') + '</div>'; }
+function drawForm() {
+  var b = $('fx-db'), y = b.scrollTop, pv = planAt(new Date(D.dt).getTime() || Date.now());
+  $('fx-dk').textContent = D.id ? 'Editar operación' : 'Nueva operación';
+  $('fx-dt').innerHTML = D.id ? 'Operación <span class="gt">#' + pad(D.num) + '</span>' : 'Registrar <span class="gt">operación</span>';
+  var sg = D.result === 'WIN' ? '+' : D.result === 'LOSS' ? '−' : '±';
+  var h = (!D.id && BOOT.imgRead ? imgSecHTML() : '') + '<div class="fx-dsec"><h4><i>1</i>Operación</h4>' +
+    '<div class="fx-f2">' + fld('Fecha y hora', tin('dt', 'type="datetime-local"'), 'tf-dt') + fld('Activo operado', tin('asset', 'list="fx-assets" maxlength="20"'), 'tf-asset') + '</div>' +
+    '<datalist id="fx-assets">' + CFG.activos.map(function (a) { return '<option value="' + a + '">'; }).join('') + '</datalist>' +
+    fld('Dirección', segT('side', [['LONG', 'Long', 'u'], ['SHORT', 'Short', 'd']])) +
+    '<div class="fx-f2">' + fld('Precio de entrada ' + OPC, tin('entry', 'inputmode="decimal" placeholder="Opcional"', 'USDT'), 'tf-entry') +
+    fld('Stop loss ' + OPC, tin('sl', 'inputmode="decimal" placeholder="Opcional"', 'USDT'), 'tf-sl', '<span id="fx-slh"></span>') + '</div></div>';
+  h += '<div class="fx-dsec"><h4><i>2</i>Tamaño y volumen</h4>' +
+    '<div class="fx-f3">' + fld('Capital de referencia', tin('capRef', 'disabled', 'USDT'), 'tf-capRef', D.id ? 'Tu capital al registrarla.' : 'Tu capital actual.') + fld('Margen utilizado', tin('margin', 'inputmode="decimal"', 'USDT'), 'tf-margin') + fld('Apalancamiento', tin('lev', 'inputmode="decimal"', 'x'), 'tf-lev') + '</div>' +
+    '<div class="fx-calc" id="fx-calc"></div></div>';
+  h += '<div class="fx-dsec"><h4><i>3</i>Resultado y riesgo</h4>' + segT('result', [['WIN', 'Win', 'u'], ['LOSS', 'Loss', 'd'], ['BE', 'Break even', '']]) +
+    '<div class="fx-f2">' + fld('P&amp;L en USDT', '<div class="fx-in"><span class="' + (D.result === 'WIN' ? 'up' : D.result === 'LOSS' ? 'dn' : '') + '">' + sg + '</span><input id="tf-pnl" data-tf="pnl" inputmode="decimal" autocomplete="off" value="' + esc(D.pnl) + '"/><span>USDT</span></div>', 'tf-pnl', D.result === 'BE' ? 'En break even escribí el resultado neto (comisiones), puede ser negativo.' : 'Escribí solo la cifra: el signo lo pone el resultado.') +
+    fld('Riesgo asumido', tin('risk', 'inputmode="decimal"' + (D.id ? '' : ' placeholder="Sugerido: ' + nf(nextRisk().amt, 2) + '"'), 'USDT'), 'tf-risk', '<span id="fx-riskh"></span>') + '</div>' +    '<div id="fx-alerts" aria-live="polite"></div></div>';
+  h += '<div class="fx-dsec"><h4><i>4</i>Cumplimiento del plan</h4>' + fld('¿Cumpliste tu plan en esta operación?', segT('plan', [['1', 'Sí', 'u'], ['0', 'No', 'd']])) +
+    (D.plan === false ? fld('¿Qué regla incumpliste? ' + OPC, '<div class="fx-chips">' + pv.rules.map(function (r) { return '<button type="button" class="fx-chip r ' + (D.broken.indexOf(r.id) > -1 ? 'on' : '') + '" data-act="tbroke" data-v="' + esc(r.id) + '">' + esc(noDot(r.text)) + '</button>'; }).join('') + '</div>', null, 'Si no fue por una regla (ansiedad, miedo, entrada fuera de setup…), contalo en las notas.') : '') +
+    fld('Setup ' + OPC, segT('setup', SETUPS.map(function (s) { return [s[0], s[1], '']; }))) +
+    fld('Notas ' + OPC, '<textarea class="fx-ta" id="tf-notes" data-tf="notes" maxlength="500" placeholder="Setup, motivo de entrada, qué aprendiste…">' + esc(D.notes) + '</textarea>', 'tf-notes') + '</div>';
+  b.innerHTML = h; b.scrollTop = y;
+  $('fx-df').innerHTML = '<div class="fx-err" id="fx-terr" role="alert" hidden></div><button type="button" class="fx-btn full" data-act="tsave">' + (D.id ? 'Guardar cambios' : 'Registrar operación') + '</button>' + (D.id ? '<button type="button" class="fx-link d" data-act="tdel" style="align-self:center">Eliminar esta operación</button>' : '');
+  liveForm();
+}
+/* ── cargar desde imagen (lectura con IA; solo completa el formulario, no guarda) ── */
+function dec(n) { return String(n).replace('.', ','); }
+// Precio con coma decimal, sin notación científica (precios chicos tipo 0,00001234).
+// "2,345" se leería como 2345 (miles): en ese caso se agrega un 0 → "2,3450".
+function decP(n) {
+  if (n == null || n === '' || !isFinite(n)) return '';
+  var s = Number(n).toFixed(8).replace(/\.?0+$/, '').replace('.', ',');
+  return /^[1-9]\d{0,2},\d{3}$/.test(s) ? s + '0' : s;
+}
+function imgSecHTML() {
+  var h = '<div class="fx-dsec fx-imgsec"><input type="file" id="fx-file" accept="image/png,image/jpeg,image/webp,image/gif" hidden/>';
+  if (D.imgBusy) {
+    h += '<div class="fx-drop busy" aria-live="polite">' + (D.imgThumb ? '<img src="' + D.imgThumb + '" alt=""/>' : '') +
+      '<span><b><i class="fx-spin"></i>Leyendo la captura…</b><small>Puede tardar unos segundos.</small></span></div>';
+  } else if (D.img) {
+    var r = D.img, i = r.info, bits = [], notes = [];
+    if (i.exit) bits.push('Salida ' + nf(i.exit, i.exit % 1 ? 2 : 0));
+    if (i.roi != null) bits.push('ROI ' + pcS(i.roi, 2));
+    if (D.aiF && D.aiF.dt) notes.push(['', 'La fecha es la que muestra la captura (puede ser la hora en que la compartiste). Revisala.']);
+    if (r.marginCalc) notes.push(['', 'El margen se calculó como P&L ÷ ROI %: ' + nf(num(D.margin), 2) + ' USDT.']);
+    if (r.missing.length) notes.push(['wr', 'No figura en la captura: ' + r.missing.join(', ') + '. Completalo a mano.']);
+    r.warnings.forEach(function (w) { notes.push(['wr', w]); });
+    notes.push(['', 'Completá vos: capital de referencia, riesgo asumido y cumplimiento del plan.']);
+    h += '<div class="fx-imgres"><div class="fx-imgres-h">' + (D.imgThumb ? '<img src="' + D.imgThumb + '" alt="Captura cargada"/>' : '') +
+      '<div><b>Datos leídos de ' + esc(i.exchange || 'la captura') + '</b>' + (bits.length ? '<span>' + esc(bits.join(' · ')) + '</span>' : '') + '</div>' +
+      '<button type="button" class="fx-link" data-act="img-pick">Usar otra imagen</button></div>' +
+      '<ul>' + notes.map(function (n) { return '<li class="' + n[0] + '">' + esc(n[1]) + '</li>'; }).join('') + '</ul>' +
+      '<small class="fx-imgleg"><i class="ai"></i>leído de la imagen <i class="miss"></i>falta completar</small></div>';
+  } else {
+    h += '<button type="button" class="fx-drop" data-act="img-pick"><i class="fa-solid fa-image"></i>' +
+      '<span><b>Cargar desde imagen</b><small>Subí o arrastrá la captura de la operación cerrada, o pegala con Ctrl+V.</small></span></button>';
+  }
+  if (D.imgErr) h += '<div class="fx-err" role="alert">' + esc(D.imgErr) + '</div>';
+  return h + '</div>';
+}
+function imgFail(msg) { if (!D) return; D.imgBusy = false; D.imgErr = msg; drawForm(); }
+// Reduce la imagen (lado mayor 1568 px) y la pasa a JPEG: menos peso y menos costo, misma legibilidad.
+function readImage(file) {
+  if (!D || D.id || D.imgBusy) return;
+  if (!file || !/^image\//.test(file.type)) { imgFail('El archivo no es una imagen.'); return; }
+  if (file.size > 25 * 1024 * 1024) { imgFail('La imagen es demasiado grande.'); return; }
+  var url = URL.createObjectURL(file), im = new Image();
+  im.onload = function () {
+    URL.revokeObjectURL(url);
+    var k = Math.min(1, 1568 / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(im.naturalWidth * k)); c.height = Math.max(1, Math.round(im.naturalHeight * k));
+    var x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(im, 0, 0, c.width, c.height);
+    sendImage(c.toDataURL('image/jpeg', 0.9));
+  };
+  im.onerror = function () { URL.revokeObjectURL(url); imgFail('No se pudo abrir la imagen.'); };
+  im.src = url;
+}
+function sendImage(dataUrl) {
+  var tok = D;
+  D.imgBusy = true; D.imgErr = ''; D.imgThumb = dataUrl; drawForm();
+  api('trade_image', { image: dataUrl }).then(function (res) {
+    if (D !== tok) return;   // se cerró o cambió el formulario mientras se leía
+    D.imgBusy = false;
+    if (!res.ok) { D.imgErr = (res.errors || ['No se pudo leer la imagen.']).join(' '); drawForm(); return; }
+    applyRead(res.read);
+  });
+}
+function applyRead(r) {
+  var f = r.fields;
+  D.aiF = {}; D.aiM = {};
+  ['dt', 'asset', 'side', 'result'].forEach(function (k) { if (f[k] != null) { D[k] = f[k]; D.aiF[k] = 1; } });
+  ['lev', 'margin'].forEach(function (k) { if (f[k] != null) { D[k] = dec(f[k]); D.aiF[k] = 1; } });
+  if (f.pnl != null) { D.pnl = dec(f.result === 'BE' ? f.pnl : Math.abs(f.pnl)); D.aiF.pnl = 1; }
+  // Entrada y stop loss: opcionales, si la captura no los trae no se marcan como faltantes
+  ['entry', 'sl'].forEach(function (k) { if (f[k] != null) { D[k] = decP(f[k]); D.aiF[k] = 1; } });
+  ['dt', 'asset', 'side', 'lev', 'margin', 'pnl', 'risk'].forEach(function (k) { if (!D.aiF[k]) D.aiM[k] = 1; });
+  if (!D.aiF.pnl) D.aiM.result = 1;
+  D.img = { info: r.info, warnings: r.warnings || [], missing: r.missing || [], marginCalc: !!f.marginCalc };
+  drawForm();
+}
+// Al tocar un campo marcado, deja de estar marcado (ya lo revisó el usuario)
+function aiTouched(k, el) {
+  if (!D.aiF && !D.aiM) return;
+  if (D.aiF) delete D.aiF[k]; if (D.aiM) delete D.aiM[k];
+  var box = el && el.closest('.fx-in'); if (box) box.classList.remove('ai', 'miss');
+}
+
+function draftTrade() {
+  var ts = new Date(D.dt).getTime(), sg = D.result === 'WIN' ? 1 : D.result === 'LOSS' ? -1 : 0, a = num(D.pnl);
+  return { id: D.id || -1, ts: isFinite(ts) ? ts : Date.now(), dt: String(D.dt || dtLocal(Date.now())), asset: String(D.asset || '').trim().toUpperCase(), side: D.side, capRef: num(D.capRef) || 0,
+    margin: num(D.margin) || 0, lev: num(D.lev) || 0, result: D.result,
+    pnl: D.result === 'BE' ? r2(isFinite(a) ? a : 0) : r2(sg * Math.abs(isFinite(a) ? a : 0)), riskUsd: num(D.risk) || 0, plan: D.plan, broken: D.plan === false ? D.broken.slice() : [],
+    created: D.created || Date.now() + 1 };
+}
+function liveForm() {
+  if (!D) return;
+  var t = draftTrade(), vol = tradeVol(t), c = $('fx-calc');
+  if (c) c.innerHTML = '<span>Volumen nocional: <b>' + (vol ? nf(vol, 2) + ' USDT' : '—') + '</b></span>' + (t.capRef > 0 && t.margin > 0 ? '<span>Margen: <b>' + pc(t.margin / t.capRef * 100, 1) + '</b> del capital</span>' : '') +
+    '<small>Se calcula solo: margen × apalancamiento.</small>';
+  var pv = planAt(t.ts), ref = t.capRef > 0 ? t.capRef : 0, max = ref * pv.riskPct / 100, rh = $('fx-riskh');
+  // Stop loss: distancia a la entrada y riesgo que implica (volumen nocional × distancia)
+  var en = num(D.entry), sl = num(D.sl), slh = $('fx-slh'), slRisk = 0, slTxt = '';
+  if (en > 0 && sl > 0) {
+    var wrong = (D.side === 'LONG' && sl >= en) || (D.side === 'SHORT' && sl <= en);
+    var dist = Math.abs(en - sl) / en * 100;
+    slTxt = wrong ? '<span class="dn">En un ' + (D.side === 'LONG' ? 'Long el stop va por debajo' : 'Short el stop va por encima') + ' de la entrada.</span>' : 'A <b>' + pc(dist, 2) + '</b> de la entrada';
+    if (!wrong && vol > 0) { slRisk = r2(vol * dist / 100); slTxt += ' · arriesga <b>' + nf(slRisk, 2) + ' USDT</b>'; }
+  }
+  if (slh) slh.innerHTML = slTxt;
+  if (rh) rh.innerHTML = (ref ? (t.riskUsd > 0 ? '<b>' + pc(t.riskUsd / ref * 100, 2) + '</b> del capital · ' : '') + 'máximo del plan: <b>' + nf(max, 2) + ' USDT</b> (' + pc(pv.riskPct, 2) + ')' : 'Escribí tu capital de referencia.') +
+    (slRisk > 0 && Math.abs(slRisk - t.riskUsd) > 0.004 ? '<br>Según tu stop: <b>' + nf(slRisk, 2) + ' USDT</b> · <button type="button" class="fx-link" data-act="use-slrisk" data-v="' + slRisk + '">usar este valor</button>' : '');
+  var al = [];
+  if (D.side && D.result) {
+    var E = evaluate(t), e = E.byId[t.id];
+    if (e) e.flags.forEach(function (k) {
+      if (k === 'risk') al.push('Riesgo por encima de tu máximo (' + nf(e.maxRisk, 2) + ' USDT). Quedará fuera del plan.');
+      if (k === 'maxops') al.push('Esta sería tu operación ' + e.dayN + ' del día y tu límite es ' + e.pv.maxOps + '. Quedará fuera del plan.');
+      if (k === 'dayloss') al.push('Tu pérdida del día supera tu límite (' + nf(e.dayLim, 2) + ' USDT). Quedará fuera del plan.');
+      if (k === 'riskup') al.push('Subiste el riesgo justo después de una pérdida. Quedará fuera del plan.');
+    });
+  }
+  var bx = $('fx-alerts'); if (bx) bx.innerHTML = al.map(function (x) { return '<div class="fx-alert"><b>!</b><span>' + esc(x) + '</span></div>'; }).join('');
+}
+function tradeErrors(t) {
+  var e = [], mg = num(D.margin), lv = num(D.lev), a = num(D.pnl), rk = num(D.risk), cr = num(D.capRef);
+  if (!D.dt || !isFinite(new Date(D.dt).getTime())) e.push('Indicá la fecha y hora.');
+  else if (new Date(D.dt).getTime() > Date.now() + 6 * 36e5) e.push('La fecha no puede estar en el futuro.');
+  if (!t.asset) e.push('Escribí el activo operado.');
+  if (!D.side) e.push('Elegí Long o Short.');
+  if (!(cr > 0)) e.push('Tu capital actual es 0 o negativo: no se pueden registrar operaciones.');
+  if (!(mg > 0)) e.push('El margen utilizado debe ser mayor que 0.');
+  else if (cr > 0 && mg > cr) e.push('El margen no puede superar tu capital de referencia.');
+  if (!(lv >= 1 && lv <= 200)) e.push('El apalancamiento debe estar entre 1x y 200x.');
+  var en = String(D.entry || '').trim() === '' ? null : num(D.entry), sl = String(D.sl || '').trim() === '' ? null : num(D.sl);
+  if (en !== null && !(en > 0)) e.push('El precio de entrada debe ser un número mayor que 0 (o dejalo vacío).');
+  if (sl !== null && !(sl > 0)) e.push('El stop loss debe ser un número mayor que 0 (o dejalo vacío).');
+  if (en > 0 && sl > 0 && D.side === 'LONG' && sl >= en) e.push('En un Long el stop loss tiene que estar por debajo del precio de entrada.');
+  if (en > 0 && sl > 0 && D.side === 'SHORT' && sl <= en) e.push('En un Short el stop loss tiene que estar por encima del precio de entrada.');
+  if (!D.result) e.push('Elegí el resultado: Win, Loss o Break even.');
+  else if (D.result !== 'BE' && !(Math.abs(a) > 0)) e.push('Escribí el P&L en USDT (mayor que 0).');
+  else if (D.result === 'BE' && D.pnl !== '' && !isFinite(a)) e.push('El P&L del break even debe ser un número.');
+  if (!(rk > 0)) e.push('Escribí el riesgo asumido en USDT (mayor que 0).');
+  else if (cr > 0 && rk > cr) e.push('El riesgo no puede superar tu capital de referencia.');
+  if (D.result === 'LOSS' && cr > 0 && Math.abs(a) > cr) e.push('La pérdida no puede ser mayor que tu capital de referencia.');
+  if (D.plan === null) e.push('Respondé si cumpliste tu plan.');
+  return e;
+}
+function showErr(list) { var x = $('fx-terr'); x.innerHTML = list.map(esc).join('<br>'); x.hidden = false; }
+function saveTrade(btn) {
+  var t = draftTrade(), err = tradeErrors(t);
+  if (err.length) { showErr(err); return; }
+  var isNew = !D.id;
+  btn.disabled = true;
+  api('trade_save', { id: D.id, dt: D.dt, asset: t.asset, side: D.side, capRef: D.capRef, margin: D.margin, lev: D.lev, entry: D.entry, sl: D.sl, result: D.result, pnl: D.pnl, risk: D.risk, plan: D.plan, broken: t.broken, setup: D.setup || null, notes: D.notes })
+    .then(function (res) {
+      btn.disabled = false;
+      if (!res.ok) { showErr(res.errors || ['No se pudo guardar.']); return; }
+      closeTrade(); render();
+      var e = evaluate().byId[res.id];
+      if (e) toast('Operación #' + pad(e.num) + (isNew ? ' registrada' : ' actualizada'), usdS(e.t.pnl) + ' USDT · ' + nf(e.vol, 0) + ' USDT de volumen · ' + (e.inPlan ? 'dentro del plan' : 'fuera del plan'), e.inPlan ? '' : 'd');
+    });
+}
+function delTrade() {
+  var id = D.id, n = D.num;
+  confirmBox({ k: 'Eliminar operación', title: '¿Eliminar la operación #' + pad(n) + '?', text: 'Se borra de la bitácora y todas las métricas se recalculan. No se puede deshacer.', yes: 'Eliminar', danger: true,
+    onYes: function () {
+      return api('trade_delete', { id: id }).then(function (res) {
+        if (!res.ok) { toast('No se pudo eliminar', (res.errors || []).join(' '), 'd'); return; }
+        closeTrade(); render(); toast('Operación eliminada', 'Métricas recalculadas.');
+      });
+    } });
+}
+
+/* ════════ calculadora de palanca ════════
+   Con entrada y stop: distancia al stop → posición máxima = riesgo máx. ÷ distancia → palanca = posición ÷ margen.
+   La palanca se redondea hacia abajo para no pasar el riesgo máximo del plan. */
+var C = null;
+function fp(n) { return Number(n).toLocaleString('es-AR', { maximumFractionDigits: n < 1 ? 8 : n < 100 ? 4 : 2 }); }
+// Usa el riesgo para el próximo trade (el del plan, ajustado por las reglas del día)
+function calcBase() { var n = nextRisk(); return { cap: n.cap, pct: n.pct, maxRisk: n.stop ? n.base : n.amt, adj: !n.stop && n.amt < n.base - 0.004, stop: n.stop }; }
+function openCalc() {
+  var b = calcBase();
+  if (!C) C = { entry: '', sl: '', margin: '' };
+  if (String(C.margin).trim() === '' && b.maxRisk > 0) C.margin = dec(b.maxRisk);
+  var dr = $('fx-cdr'); dr.hidden = false; drawCalc(); syncLock();
+  requestAnimationFrame(function () { requestAnimationFrame(function () { dr.classList.add('on'); var i = $('cf-entry'); if (i && window.innerWidth > 768) i.focus(); }); });
+}
+function closeCalc() { var dr = $('fx-cdr'); dr.classList.remove('on'); setTimeout(function () { dr.hidden = true; syncLock(); }, 300); }
+function cin(k, lab, help) { return fld(lab, '<div class="fx-in"><input id="cf-' + k + '" data-cf="' + k + '" value="' + esc(C[k]) + '" inputmode="decimal" autocomplete="off"/><span>USDT</span></div>', 'cf-' + k, help); }
+function drawCalc() {
+  var b = calcBase();
+  $('fx-cb').innerHTML = '<div class="fx-dsec"><div class="fx-calc"><span>Capital actual: <b>' + usd(b.cap) + ' USDT</b></span><span>Riesgo para este trade: <b>' + nf(b.maxRisk, 2) + ' USDT</b>' + (b.adj ? ' (ajustado por las reglas de hoy)' : ' (' + pc(b.pct, 2) + ')') + '</span><small>Tomado de tu plan v' + S.plans.length + '.</small></div>' +
+    (b.stop ? '<div class="fx-alert" style="margin-top:10px"><b>!</b><span>' + esc(b.stop) + ' Según tu plan, hoy no deberías operar más.</span></div>' : '') + '</div>' +
+    '<div class="fx-dsec"><h4><i>1</i>Tu entrada</h4><div class="fx-f2">' + cin('entry', 'Precio de entrada') + cin('sl', 'Stop loss') + '</div>' +
+    cin('margin', 'Margen a usar', 'Lo que vas a poner de tu cuenta en la posición. Por defecto, tu riesgo máximo.') + '</div>' +
+    '<div class="fx-dsec"><h4><i>2</i>Resultado</h4><div id="fx-cres" class="fx-cres" aria-live="polite"></div></div>';
+  calcLive();
+}
+function calcRead() {
+  var b = calcBase(), en = num(C.entry), sl = num(C.sl), mg = num(C.margin), r = { b: b, errs: [], warns: [] };
+  if (!(b.maxRisk > 0)) { r.errs.push('Tu capital actual es 0 o negativo: no hay riesgo disponible.'); return r; }
+  if (!(en > 0) || !(sl > 0)) return r;   // todavía sin datos
+  if (en === sl) { r.errs.push('El stop loss no puede ser igual al precio de entrada.'); return r; }
+  if (!(mg > 0)) { r.errs.push('Escribí el margen a usar (mayor que 0).'); return r; }
+  if (mg > b.cap) { r.errs.push('El margen no puede superar tu capital actual (' + usd(b.cap) + ' USDT).'); return r; }
+  r.side = sl < en ? 'LONG' : 'SHORT';
+  r.dist = Math.abs(en - sl) / en;
+  r.pos = b.maxRisk / r.dist;                // posición máxima (nocional) para perder exactamente el riesgo del trade
+  r.levExact = r.pos / mg;
+  r.lev = Math.max(1, Math.min(200, Math.floor(r.levExact + 1e-9)));
+  r.posUse = r2(mg * r.lev);
+  r.loss = r2(r.posUse * r.dist);
+  r.liq = r.side === 'LONG' ? en * (1 - 1 / r.lev) : en * (1 + 1 / r.lev);   // aproximado: margen aislado, sin mantenimiento ni comisiones
+  r.en = en; r.sl = sl; r.mg = mg;
+  if (r.levExact > 200) r.warns.push(['d', 'Necesitarías ' + nf(r.levExact, 1) + 'x y el máximo es 200x. Con 200x arriesgás ' + nf(r.loss, 2) + ' USDT: subí el margen si querés usar todo tu riesgo.']);
+  else if (r.levExact < 1) r.warns.push(['wr', 'Con este margen ni siquiera a 1x llegás al riesgo máximo: a 1x perdés ' + nf(r.loss, 2) + ' USDT si toca el stop.']);
+  // Si la distancia al stop es mayor o casi igual a la de liquidación (≈ 1 ÷ palanca), te liquidan antes del stop.
+  if (r.dist >= 0.9 / r.lev) {
+    var minMg = r2(b.maxRisk / 0.9);
+    r.warns.push([r.dist >= 1 / r.lev ? 'd' : 'wr', 'Con ' + r.lev + 'x la liquidación (≈ ' + fp(r.liq) + ') queda ' + (r.dist >= 1 / r.lev ? 'antes que' : 'muy cerca de') + ' tu stop. Usá un margen mayor (al menos ' + nf(minMg, 2) + ' USDT) para bajar la palanca.']);
+  }
+  return r;
+}
+function calcLive() {
+  var box = $('fx-cres'); if (!box || !C) return;
+  var r = calcRead(), h = '', f = $('fx-cf');
+  if (r.errs.length) h = r.errs.map(function (x) { return '<div class="fx-alert"><b>!</b><span>' + esc(x) + '</span></div>'; }).join('');
+  else if (!r.side) h = '<div class="fx-cempty">Escribí el precio de entrada y el stop loss para calcular la palanca.</div>';
+  else {
+    h = '<div class="fx-chero">' +
+      '<div class="main"><small>Palanca a usar</small><b>' + r.lev + 'x</b><span>' + (r.levExact >= 1 && r.levExact <= 200 && Math.abs(r.levExact - r.lev) > 0.01 ? 'Exacta: ' + nf(r.levExact, 2) + 'x, redondeada hacia abajo para no pasar tu riesgo.' : 'Con ' + nf(r.mg, 2) + ' USDT de margen.') + '</span></div>' +
+      '<div><small>Dirección</small><b><em class="fx-side ' + (r.side === 'LONG' ? 'L' : 'S') + '">' + r.side + '</em></b><span>Stop ' + (r.side === 'LONG' ? 'debajo' : 'encima') + ' de la entrada</span></div>' +
+      '<div><small>Distancia al stop</small><b>' + pc(r.dist * 100, 2) + '</b><span>' + fp(r.en) + ' → ' + fp(r.sl) + '</span></div>' +
+      '<div><small>Tamaño de la posición</small><b>' + nf(r.posUse, 2) + '</b><span>USDT · margen × palanca</span></div>' +
+      '<div><small>Pérdida si toca el stop</small><b class="dn">−' + nf(r.loss, 2) + '</b><span>USDT · ' + pc(r.loss / r.b.cap * 100, 2) + ' del capital</span></div></div>' +
+      kv('Riesgo para este trade', nf(r.b.maxRisk, 2) + ' USDT') +
+      kv('Posición máxima con ese riesgo', nf(r.pos, 2) + ' USDT') +
+      kv('Liquidación aproximada', fp(r.liq)) +
+      r.warns.map(function (w) { return '<div class="fx-alert ' + w[0] + '"><b>!</b><span>' + esc(w[1]) + '</span></div>'; }).join('') +
+      '<p class="fx-sm">La liquidación es aproximada (margen aislado, sin comisiones ni margen de mantenimiento). Verificala en el exchange antes de abrir.</p>';
+  }
+  box.innerHTML = h;
+  if (f) f.innerHTML = '<button type="button" class="fx-btn full" data-act="calc-use"' + (r.side && !r.errs.length ? '' : ' disabled') + '><i class="fa-solid fa-plus"></i>Registrar operación con estos datos</button>';
+}
+// Abre el registro de operación con entrada, stop, margen, palanca y riesgo ya completados
+function calcUse() {
+  var r = calcRead(); if (!r.side || r.errs.length) return;
+  closeCalc(); openTrade(null);
+  D.entry = decP(r.en); D.sl = decP(r.sl); D.side = r.side; D.margin = dec(r2(r.mg)); D.lev = String(r.lev); D.risk = dec(r.loss);
+  drawForm();
+}
+
+/* ════════ ventanas · avisos ════════ */
+var CONF = null;
+function openModal(html) { $('fx-mbox').innerHTML = html; $('fx-modal').hidden = false; syncLock(); }
+function closeModal() { $('fx-modal').hidden = true; $('fx-mbox').innerHTML = ''; CONF = null; syncLock(); }
+function confirmBox(o) {
+  CONF = o;
+  openModal('<span class="fx-k ' + (o.danger ? 'dn' : 'gd') + '">' + esc(o.k) + '</span><h3>' + esc(o.title) + '</h3><p>' + esc(o.text) + '</p>' +
+    '<div class="fx-mbtns"><button type="button" class="fx-btn ghost sm" data-act="mclose">Cancelar</button><button type="button" class="fx-btn sm ' + (o.danger ? 'danger' : '') + '" data-act="myes">' + esc(o.yes) + '</button></div>');
+}
+function toast(title, text, type) {
+  var el = document.createElement('div');
+  el.className = 'fx-toast' + (type ? ' ' + type : '');
+  el.innerHTML = '<b>' + esc(title) + '</b>' + (text ? '<p>' + esc(text) + '</p>' : '');
+  $('fx-toasts').appendChild(el);
+  requestAnimationFrame(function () { el.classList.add('on'); });
+  setTimeout(function () { el.classList.remove('on'); setTimeout(function () { el.remove(); }, 350); }, 4200);
+}
+
+/* ════════ eventos ════════ */
+var root = $('fx');
+root.addEventListener('click', function (ev) {
+  var b = ev.target.closest('[data-act]'); if (!b || !root.contains(b)) return;
+  var a = b.getAttribute('data-act'), v = b.getAttribute('data-v');
+  switch (a) {
+    case 'tab': go(v); break;
+    case 'filter': UI.filter = v; saveUI(); render(); break;
+    case 'filter-go': UI.filter = v; go('log'); break;
+    case 'new': openTrade(null); break;
+    case 'edit': openTrade(+b.getAttribute('data-id')); break;
+    case 'close': closeTrade(); break;
+    case 'tset':
+      var k = b.getAttribute('data-k');
+      if (k === 'plan') { D.plan = v === '1'; if (D.plan) D.broken = []; }
+      else if (k === 'setup') D.setup = D.setup === v ? '' : v;   // opcional: tocar de nuevo lo desmarca
+      else { D[k] = v; aiTouched(k); }
+      drawForm(); break;
+    case 'acc': openAccounts(); break;
+    case 'acc-go': switchAccount(+b.getAttribute('data-id')); break;
+    case 'acc-new': newAccount(); break;
+    case 'acc-cancel': NEWACC = false; PD = null; render(); window.scrollTo(0, 0); break;
+    case 'acc-ren': renameAccount(+b.getAttribute('data-id')); break;
+    case 'acc-ren-ok': renameAccountOk(b, +b.getAttribute('data-id')); break;
+    case 'acc-del': deleteAccount(+b.getAttribute('data-id')); break;
+    case 'calc': openCalc(); break;
+    case 'cclose': closeCalc(); break;
+    case 'calc-use': calcUse(); break;
+    case 'use-slrisk': D.risk = dec(v); aiTouched('risk'); drawForm(); break;
+    case 'img-pick': var fi = $('fx-file'); if (fi) { fi.value = ''; fi.click(); } break;
+    case 'tbroke':
+      var i = D.broken.indexOf(v); if (i > -1) D.broken.splice(i, 1); else D.broken.push(v);
+      drawForm(); break;
+    case 'tsave': saveTrade(b); break;
+    case 'tdel': delTrade(); break;
+    case 'pf-add':
+      PD.rules.push({ id: 'u' + Date.now().toString(36), text: '', auto: null });
+      $('fx-pf-rules').innerHTML = rulesEdHTML(); $('fx-pf-prev').innerHTML = planPreviewHTML();
+      var ins = $('fx-pf-rules').querySelectorAll('input'); if (ins.length) ins[ins.length - 1].focus(); break;
+    case 'pf-del':
+      PD.rules.splice(+b.getAttribute('data-i'), 1);
+      $('fx-pf-rules').innerHTML = rulesEdHTML(); $('fx-pf-prev').innerHTML = planPreviewHTML(); break;
+    case 'plan-review': planReview(false); break;
+    case 'plan-review-edit': planReview(true); break;
+    case 'plan-reset': PD = null; render(); break;
+    case 'plan-activate': planActivate(b, b.getAttribute('data-edit') === '1'); break;
+    case 'mclose': closeModal(); break;
+    case 'myes':
+      if (CONF && CONF.onYes) { b.disabled = true; var fn = CONF.onYes; Promise.resolve(fn()).then(closeModal); } else closeModal();
+      break;
+  }
+});
+root.addEventListener('input', function (ev) {
+  var el = ev.target;
+  if (el.hasAttribute('data-cf') && C) { C[el.getAttribute('data-cf')] = el.value; calcLive(); }
+  else if (el.hasAttribute('data-tf') && D) { var tk = el.getAttribute('data-tf'); D[tk] = el.value; aiTouched(tk, el); liveForm(); }
+  else if (el.hasAttribute('data-pf') && PD) { PD[el.getAttribute('data-pf')] = el.value; var p = $('fx-pf-prev'); if (p) p.innerHTML = planPreviewHTML(); }
+  else if (el.hasAttribute('data-pr') && PD) { PD.rules[+el.getAttribute('data-pr')].text = el.value; var q = $('fx-pf-prev'); if (q) q.innerHTML = planPreviewHTML(); }
+});
+// Al cambiar la fecha de la operación puede cambiar el plan vigente (reglas): redibujar
+root.addEventListener('change', function (ev) {
+  if (ev.target.id === 'tf-dt' && D) drawForm();
+  else if (ev.target.id === 'fx-file' && ev.target.files && ev.target.files[0]) readImage(ev.target.files[0]);
+});
+// Cargar desde imagen: pegar (Ctrl+V) con el formulario de nueva operación abierto, o arrastrar sobre el panel
+function imgFrom(list) { for (var i = 0; list && i < list.length; i++) if (/^image\//.test(list[i].type)) return list[i]; return null; }
+function imgReady() { return BOOT.imgRead && D && !D.id && !$('fx-dr').hidden; }
+document.addEventListener('paste', function (ev) {
+  if (!imgReady()) return;
+  var f = imgFrom(ev.clipboardData && ev.clipboardData.files); if (!f) return;
+  ev.preventDefault(); readImage(f);
+});
+$('fx-db').addEventListener('dragover', function (ev) { if (!imgReady()) return; ev.preventDefault(); var d = $('fx-db').querySelector('.fx-drop'); if (d) d.classList.add('over'); });
+$('fx-db').addEventListener('dragleave', function (ev) { if (ev.target.classList && ev.target.classList.contains('fx-drop')) ev.target.classList.remove('over'); });
+$('fx-db').addEventListener('drop', function (ev) {
+  if (!imgReady()) return;
+  ev.preventDefault(); var d = $('fx-db').querySelector('.fx-drop'); if (d) d.classList.remove('over');
+  var f = imgFrom(ev.dataTransfer && ev.dataTransfer.files); if (f) readImage(f);
+});
+$('fx-modal').addEventListener('click', function (ev) { if (ev.target === $('fx-modal')) closeModal(); });
+document.addEventListener('keydown', function (ev) {
+  if (ev.key === 'Enter' && ev.target.id === 'fx-acc-in') { var ok = document.querySelector('[data-act="acc-ren-ok"]'); if (ok) ok.click(); return; }
+  if (ev.key !== 'Escape') return;
+  if (!$('fx-modal').hidden) closeModal(); else if (!$('fx-cdr').hidden) closeCalc(); else if (!$('fx-dr').hidden) closeTrade();
+});
+var rt = null;
+window.addEventListener('resize', function () { clearTimeout(rt); rt = setTimeout(function () { if (hasPlan() && UI.tab === 'panel') { var E = evaluate(); drawCap($('fx-ch-cap'), E); } }, 150); });
+
+render();
+})();
