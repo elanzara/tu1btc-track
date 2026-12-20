@@ -39,12 +39,12 @@ if (is_post()) {
 }
 
 $flashes = take_flashes();
-view('auth_header', ['pageTitle' => 'Iniciar sesión prueba']);
+view('auth_header', ['pageTitle' => 'Iniciar sesión']);
 ?>
 <form method="post" action="<?= e(url('login.php')) ?>" class="login-form" novalidate>
     <?= csrf_field() ?>
     <img src="<?= e(asset('img/logo.png')) ?>" alt="TU1BTC" class="login-logo">
-    <h2 class="login-title">Iniciar sesión Prueba 2</h2>
+    <h2 class="login-title">Iniciar sesión</h2>
 
     <?php foreach ($flashes as $flash): ?>
         <div class="alert alert-<?= e($flash['type']) ?>"><span><?= e($flash['message']) ?></span></div>
@@ -66,6 +66,6 @@ view('auth_header', ['pageTitle' => 'Iniciar sesión prueba']);
     </div>
 
     <p class="change-pass">¿Olvidaste tu contraseña? Contactá al administrador.</p>
-    <button type="submit" class="btn btn-pill">Ingresar prueba</button>
+    <button type="submit" class="btn btn-pill">Ingresar</button>
 </form>
 <?php view('auth_footer'); ?>
