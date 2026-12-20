@@ -44,7 +44,7 @@ view('auth_header', ['pageTitle' => 'Iniciar sesión']);
 <form method="post" action="<?= e(url('login.php')) ?>" class="login-form" novalidate>
     <?= csrf_field() ?>
     <img src="<?= e(asset('img/logo.png')) ?>" alt="TU1BTC" class="login-logo">
-    <h2 class="login-title">Iniciar sesión</h2>
+    <h2 class="login-title">Iniciar sesión prueba</h2>
 
     <?php foreach ($flashes as $flash): ?>
         <div class="alert alert-<?= e($flash['type']) ?>"><span><?= e($flash['message']) ?></span></div>
