@@ -1,1 +1,7 @@
 config/config.php
+
+# Dumps de base y logs (pueden tener datos de usuarios)
+*.sql
+!database/schema.sql
+storage/*
+!storage/.htaccess
