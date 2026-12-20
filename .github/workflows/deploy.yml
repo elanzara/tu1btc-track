@@ -3,28 +3,55 @@ name: Deploy por FTP
 on:
   push:
     branches: [ main ]
-  workflow_dispatch:        # permite lanzarlo a mano desde la pestaña Actions
+  workflow_dispatch:        # permite lanzarlo a mano desde la pestaña Actions (sube todo)
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
       - name: Bajar el código
-        uses: actions/checkout@v4
-
-      - name: Subir por FTP
-        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        uses: actions/checkout@v5
         with:
-          server: ${{ secrets.FTP_SERVER }}
-          username: ${{ secrets.FTP_USERNAME }}
-          password: ${{ secrets.FTP_PASSWORD }}
-          protocol: ftp           # ftps falla en Ferozo (ECONNRESET en el canal de datos)
-          log-level: verbose
-          server-dir: ./          # el usuario FTP ya entra en la carpeta del sitio
-          exclude: |
-            **/.git*
-            **/.git*/**
-            .github/**
-            CLAUDE.md
-            README.md
-            config.php
+          fetch-depth: 0      # historial completo para calcular qué archivos cambiaron
+
+      - name: Instalar lftp
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq lftp
+
+      - name: Subir por FTPS los archivos modificados
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          LFTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          git config core.quotepath off
+
+          # Archivos que nunca se suben al hosting
+          EXCLUDE='^(\.git|\.github/|CLAUDE\.md$|README\.md$|config\.php$)'
+
+          # En un push: solo lo que cambió desde el push anterior.
+          # Si se lanza a mano (o no hay commit anterior): todos los archivos.
+          if [ -n "$BEFORE" ] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            git diff --name-only --diff-filter=ACMR "$BEFORE" HEAD > files.txt
+          else
+            git ls-files > files.txt
+          fi
+          grep -Ev "$EXCLUDE" files.txt > upload.txt || true
+
+          echo "Archivos a subir:"; cat upload.txt
+          if [ ! -s upload.txt ]; then echo "Nada para subir."; exit 0; fi
+
+          {
+            echo "set cmd:fail-exit yes"
+            echo "set ftp:ssl-force true"
+            echo "set ftp:ssl-protect-data true"
+            echo "set ssl:verify-certificate no"
+            echo "set ftp:passive-mode true"
+            while IFS= read -r f; do
+              d=$(dirname "$f")
+              echo "mkdir -p -f \"$d\""
+              echo "put -O \"$d\" \"$f\""
+            done < upload.txt
+          } > deploy.lftp
+
+          lftp --env-password -u "$FTP_USERNAME" -e "source deploy.lftp; bye" "$FTP_SERVER"
