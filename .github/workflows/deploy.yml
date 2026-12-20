@@ -18,7 +18,8 @@ jobs:
           server: ${{ secrets.FTP_SERVER }}
           username: ${{ secrets.FTP_USERNAME }}
           password: ${{ secrets.FTP_PASSWORD }}
-          protocol: ftps          # si falla, probar con: ftp
+          protocol: ftp           # ftps falla en Ferozo (ECONNRESET en el canal de datos)
+          log-level: verbose
           server-dir: ./          # el usuario FTP ya entra en la carpeta del sitio
           exclude: |
             **/.git*
