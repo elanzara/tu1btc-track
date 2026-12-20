@@ -27,7 +27,7 @@ jobs:
           git config core.quotepath off
 
           # Archivos que nunca se suben al hosting
-          EXCLUDE='^(\.git|\.github/|CLAUDE\.md$|README\.md$|config\.php$)'
+          EXCLUDE='^(\.git|\.github/|CLAUDE\.md$|README\.md$|config/config\.php$|storage/|ejemplos/)|\.(sql|xlsx)$'
 
           # En un push: solo lo que cambió desde el push anterior.
           # Si se lanza a mano (o no hay commit anterior): todos los archivos.

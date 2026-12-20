@@ -1,0 +1,65 @@
+<?php
+/**
+ * Plantilla de configuración. Copiar a config/config.php (que NO se versiona) y completar.
+ * En producción: cambiar credenciales de base, base_url y env => 'production'.
+ */
+return [
+    'app' => [
+        'name'     => 'TU1BTC Track',
+        'base_url' => '/tu1btc-track',          // carpeta dentro de htdocs ('' si está en la raíz del dominio)
+        'env'      => 'local',                  // local | production
+        'timezone' => 'America/Argentina/Buenos_Aires',
+    ],
+
+    'db' => [
+        'host'    => '127.0.0.1',
+        'port'    => 3306,
+        'name'    => 'tu1btc_track',
+        'user'    => 'root',
+        'pass'    => '',
+        'charset' => 'utf8mb4',
+    ],
+
+    'security' => [
+        'session_name'          => 'tu1btc_track_sess',
+        'session_idle_timeout'  => 7200,   // segundos de inactividad antes de cerrar la sesión
+        'login_max_attempts'    => 5,      // intentos fallidos por email...
+        'login_max_attempts_ip' => 30,     // ...y por IP
+        'login_lockout_minutes' => 15,     // ventana de bloqueo
+        'password_min_length'   => 8,
+    ],
+
+    'mail' => [
+        // log  = no envía: guarda los mails en storage/mail.log (para desarrollo local)
+        // smtp = envía por SMTP con los datos de abajo
+        'driver'     => 'log',
+        'host'       => '',
+        'port'       => 465,
+        'encryption' => 'ssl',             // tls (puerto 587) | ssl (puerto 465) | '' sin cifrado
+        'username'   => '',
+        'password'   => '',
+        'from_email' => '',                // debe coincidir con la cuenta SMTP para no caer en spam
+        'from_name'  => 'TU1BTC Track',
+    ],
+
+    // Lectura de capturas de operaciones con IA (Claude, de Anthropic).
+    // La API key se crea en https://console.anthropic.com → API Keys. Si queda vacía,
+    // se usa la variable de entorno ANTHROPIC_API_KEY; sin ninguna de las dos, el botón no aparece.
+    'ai' => [
+        'api_key'          => '',
+        'model'            => 'claude-opus-5-5',
+        'effort'           => 'low',   // low alcanza para leer una tarjeta; sube costo y demora si se aumenta
+        'daily_limit'      => 30,      // lecturas por usuario por día (control de costo)
+        'max_image_mb'     => 5,
+        'timeout_seconds'  => 60,
+    ],
+
+    'two_factor' => [
+        'code_ttl_minutes'        => 10,   // vigencia de cada código
+        'max_attempts'            => 5,    // intentos por código
+        'resend_cooldown_seconds' => 60,   // espera entre reenvíos
+        'max_codes_per_window'    => 5,    // códigos enviados como máximo...
+        'window_minutes'          => 15,   // ...en esta ventana
+        'pending_login_minutes'   => 15,   // tiempo para completar el login con código
+    ],
+];
