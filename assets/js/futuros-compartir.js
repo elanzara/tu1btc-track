@@ -11,11 +11,11 @@ var THEMES = [['toro', 'Toro'], ['luna', 'A la luna'], ['moneda', 'Moneda'], ['o
 // up: cuánto sube la figura en el track record, para que la curva no tape la moneda.
 var ART = {
   'toro-win': { cap: [783, 214, 208, 0], coin: [767, 781, 84], up: 82 },
-  'toro-loss': { cap: [763, 266, 214, 0], coin: [754, 833, 84], up: 130 },
+  'toro-loss': { cap: [774, 285, 212, 0], coin: [787, 783, 84], up: 80 },
   'luna-win': { cap: [792, 382, 200, 0], coin: [830, 884, 84], up: 168 },
-  'luna-loss': { cap: [772, 324, 210, 0], coin: [797, 880, 86], up: 178 },
+  'luna-loss': { cap: [772, 296, 212, 0], coin: [790, 824, 84], up: 120 },
   'oso-win': { cap: [767, 229, 212, 0], coin: [745, 832, 92], up: 133 },
-  'oso-loss': { cap: [763, 262, 212, 0], coin: [742, 882, 94], up: 180 }
+  'oso-loss': { cap: [765, 258, 212, 0], coin: [745, 835, 92], up: 135 }
 };
 
 /* ── recursos ── */
