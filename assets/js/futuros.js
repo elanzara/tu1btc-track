@@ -114,7 +114,8 @@ function evaluate(extra) {
     if (has('risk') && t.riskUsd > maxRisk * tol + 0.005) f.push('risk');
     if (has('maxops') && ds.n + 1 > pv.maxOps) f.push('maxops');
     if (has('dayloss') && lim > 0 && (-ds.pnl >= lim - 0.005 || -(ds.pnl + t.pnl) > lim * tol + 0.005)) f.push('dayloss');
-    if (has('riskup') && prev && prev.result === 'LOSS' && t.riskUsd > prev.riskUsd * tol + 0.005) f.push('riskup');
+    // Tras una pérdida se puede volver a arriesgar hasta el máximo del plan: solo es infracción si subió el riesgo y además pasó ese máximo
+    if (has('riskup') && prev && prev.result === 'LOSS' && t.riskUsd > prev.riskUsd * tol + 0.005 && t.riskUsd > maxRisk * tol + 0.005) f.push('riskup');
     if (t.plan === false) f.push('self');
     var e = { t: t, date: date, num: i + 1, pv: pv, capBefore: cap, ref: ref, maxRisk: maxRisk, riskPct: ref > 0 ? t.riskUsd / ref * 100 : 0, vol: vol, flags: f, inPlan: !f.length, dayN: ds.n + 1, dayLim: lim };
     cap = r2(cap + t.pnl); e.capAfter = cap;
@@ -352,21 +353,17 @@ function riskState(E) {
   return { p: p, d: d, lim: lim, lossUsed: lossUsed, st: st, txt: st === 'd' ? 'Límite diario alcanzado: no operes más hoy' : st === 'w' ? 'Cerca de tu límite diario' : 'Dentro de tus límites' };
 }
 /* Riesgo para el próximo trade: % del plan sobre el capital actual, sin pasar lo que queda de la pérdida máxima
-   del día (límites de Mi plan, valen siempre) ni subir el riesgo tras una pérdida (si esa regla está en el plan).
+   del día (límites de Mi plan, valen siempre).
    La pérdida usada es el resultado neto del día: si después de perder ganás, recuperás margen. */
 function nextRisk(E) {
   E = E || evaluate();
   var p = plan(), rs = riskState(E), base = r2(E.capital * p.riskPct / 100), amt = base, why = '', stop = '';
-  var last = E.list.length ? E.list[E.list.length - 1].t : null;
-  if (autoRule(p, 'riskup') && last && last.result === 'LOSS' && last.riskUsd > 0 && last.riskUsd < amt) {
-    amt = last.riskUsd; why = 'Tu última operación fue pérdida con ' + nf(last.riskUsd, 2) + ' USDT de riesgo: tu plan dice no subirlo.';
-  }
-  var tomorrow = amt, left = r2(Math.max(0, rs.lim - rs.lossUsed)), opsLeft = Math.max(0, p.maxOps - rs.d.n);
+  var left = r2(Math.max(0, rs.lim - rs.lossUsed)), opsLeft = Math.max(0, p.maxOps - rs.d.n);
   if (left < amt) { amt = left; why = 'Es lo que te queda de tu pérdida máxima de hoy.'; }
   if (!(base > 0)) stop = 'Tu capital actual es 0 o negativo.';
   else if (left <= 0.004) stop = 'Llegaste a tu pérdida máxima del día (' + nf(rs.lim, 2) + ' USDT).';
   else if (!opsLeft) stop = 'Ya hiciste ' + rs.d.n + ' de ' + p.maxOps + ' ' + pl(p.maxOps, 'operación permitida', 'operaciones permitidas') + ' por día.';
-  return { amt: r2(Math.max(0, amt)), base: base, pct: p.riskPct, cap: E.capital, why: why, stop: stop, tomorrow: tomorrow, left: left, lim: rs.lim, lossPct: p.maxLossPct, used: rs.lossUsed, ops: rs.d.n, maxOps: p.maxOps, opsLeft: opsLeft };
+  return { amt: r2(Math.max(0, amt)), base: base, pct: p.riskPct, cap: E.capital, why: why, stop: stop, tomorrow: base, left: left, lim: rs.lim, lossPct: p.maxLossPct, used: rs.lossUsed, ops: rs.d.n, maxOps: p.maxOps, opsLeft: opsLeft };
 }
 function nextRiskHTML(E) {
   var n = nextRisk(E), cut = !n.stop && n.amt < n.base - 0.004;
@@ -799,7 +796,7 @@ function liveForm() {
       if (k === 'risk') al.push('Riesgo por encima de tu máximo (' + nf(e.maxRisk, 2) + ' USDT). Quedará fuera del plan.');
       if (k === 'maxops') al.push('Esta sería tu operación ' + e.dayN + ' del día y tu límite es ' + e.pv.maxOps + '. Quedará fuera del plan.');
       if (k === 'dayloss') al.push('Tu pérdida del día supera tu límite (' + nf(e.dayLim, 2) + ' USDT). Quedará fuera del plan.');
-      if (k === 'riskup') al.push('Subiste el riesgo justo después de una pérdida. Quedará fuera del plan.');
+      if (k === 'riskup') al.push('Después de una pérdida subiste el riesgo por encima de tu máximo (' + nf(e.maxRisk, 2) + ' USDT). Quedará fuera del plan.');
     });
   }
   var bx = $('fx-alerts'); if (bx) bx.innerHTML = al.map(function (x) { return '<div class="fx-alert"><b>!</b><span>' + esc(x) + '</span></div>'; }).join('');
