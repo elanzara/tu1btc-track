@@ -878,52 +878,63 @@ function delTrade() {
 }
 
 /* ════════ calculadora de palanca ════════
-   Con entrada y stop: distancia al stop → posición máxima = riesgo máx. ÷ distancia → palanca = posición ÷ margen.
+   Con entrada, stop y riesgo: distancia al stop → posición = riesgo ÷ (distancia + comisiones); margen = riesgo × 10 → palanca = posición ÷ margen.
+   Con ese margen la palanca queda entre 5x y 20x para stops de 2% a 0,5%.
    La palanca se redondea hacia abajo para no pasar el riesgo máximo del plan. */
 var C = null;
 function fp(n) { return Number(n).toLocaleString('es-AR', { maximumFractionDigits: n < 1 ? 8 : n < 100 ? 4 : 2 }); }
 // Usa el riesgo para el próximo trade (el del plan, ajustado por las reglas del día)
 function calcBase() { var n = nextRisk(); return { cap: n.cap, pct: n.pct, maxRisk: n.stop ? n.base : n.amt, adj: !n.stop && n.amt < n.base - 0.004, stop: n.stop }; }
+var MARGIN_X = 10;
+// Comisión del exchange en % por lado: se paga al entrar y al salir. Se recuerda la última usada en este navegador.
+var FEE_DEF = '0,05';
+function feeSaved() { try { return localStorage.getItem('fx-fee') || FEE_DEF; } catch (e) { return FEE_DEF; } }
+function feeKeep(v) { try { localStorage.setItem('fx-fee', v); } catch (e) {} }
 function openCalc() {
   var b = calcBase();
-  if (!C) C = { entry: '', sl: '', margin: '' };
-  if (String(C.margin).trim() === '' && b.maxRisk > 0) C.margin = dec(b.maxRisk);
+  if (!C) C = { entry: '', sl: '', risk: '', auto: '', fee: feeSaved() };
+  if (String(C.fee).trim() === '') C.fee = feeSaved();
+  // Si no lo cambió a mano, se actualiza con el riesgo de este momento
+  if (String(C.risk).trim() === '' || C.risk === C.auto) C.risk = C.auto = b.maxRisk > 0 ? dec(r2(b.maxRisk)) : '';
   var dr = $('fx-cdr'); dr.hidden = false; drawCalc(); syncLock();
   requestAnimationFrame(function () { requestAnimationFrame(function () { dr.classList.add('on'); var i = $('cf-entry'); if (i && window.innerWidth > 768) i.focus(); }); });
 }
 function closeCalc() { var dr = $('fx-cdr'); dr.classList.remove('on'); setTimeout(function () { dr.hidden = true; syncLock(); }, 300); }
-function cin(k, lab, help) { return fld(lab, '<div class="fx-in"><input id="cf-' + k + '" data-cf="' + k + '" value="' + esc(C[k]) + '" inputmode="decimal" autocomplete="off"/><span>USDT</span></div>', 'cf-' + k, help); }
+function cin(k, lab, help, unit) { return fld(lab, '<div class="fx-in"><input id="cf-' + k + '" data-cf="' + k + '" value="' + esc(C[k]) + '" inputmode="decimal" autocomplete="off"/><span>' + (unit || 'USDT') + '</span></div>', 'cf-' + k, help); }
 function drawCalc() {
   var b = calcBase();
   $('fx-cb').innerHTML = '<div class="fx-dsec"><div class="fx-calc"><span>Capital actual: <b>' + usd(b.cap) + ' USDT</b></span><span>Riesgo para este trade: <b>' + nf(b.maxRisk, 2) + ' USDT</b>' + (b.adj ? ' (ajustado por las reglas de hoy)' : ' (' + pc(b.pct, 2) + ')') + '</span><small>Tomado de tu plan v' + S.plans.length + '.</small></div>' +
     (b.stop ? '<div class="fx-alert" style="margin-top:10px"><b>!</b><span>' + esc(b.stop) + ' Según tu plan, hoy no deberías operar más.</span></div>' : '') + '</div>' +
     '<div class="fx-dsec"><h4><i>1</i>Tu entrada</h4><div class="fx-f2">' + cin('entry', 'Precio de entrada', '<span id="cf-entry-h"></span>') + cin('sl', 'Stop loss', '<span id="cf-sl-h"></span>') + '</div>' +
-    cin('margin', 'Margen a usar', 'Lo que vas a poner de tu cuenta en la posición. Por defecto, tu riesgo máximo.') + '</div>' +
+    '<div class="fx-f2">' + cin('risk', 'Riesgo por operación', '<span id="cf-risk-h"></span>') + cin('fee', 'Comisión', 'Por lado: se cobra al entrar y al salir. Mirá la de tu exchange.', '%') + '</div></div>' +
     '<div class="fx-dsec"><h4><i>2</i>Resultado</h4><div id="fx-cres" class="fx-cres" aria-live="polite"></div></div>';
   calcLive();
 }
 function calcRead() {
-  var b = calcBase(), en = numP(C.entry), sl = numP(C.sl), mg = num(C.margin), r = { b: b, errs: [], warns: [] };
+  var b = calcBase(), en = numP(C.entry), sl = numP(C.sl), rk = num(C.risk), fee = numP(C.fee), r = { b: b, errs: [], warns: [] };
   if (!(b.maxRisk > 0)) { r.errs.push('Tu capital actual es 0 o negativo: no hay riesgo disponible.'); return r; }
   if (!(en > 0) || !(sl > 0)) return r;   // todavía sin datos
   if (en === sl) { r.errs.push('El stop loss no puede ser igual al precio de entrada.'); return r; }
-  if (!(mg > 0)) { r.errs.push('Escribí el margen a usar (mayor que 0).'); return r; }
-  if (mg > b.cap) { r.errs.push('El margen no puede superar tu capital actual (' + usd(b.cap) + ' USDT).'); return r; }
+  if (!(rk > 0)) { r.errs.push('Escribí el riesgo por operación (mayor que 0).'); return r; }
+  if (rk > b.cap) { r.errs.push('El riesgo no puede superar tu capital actual (' + usd(b.cap) + ' USDT).'); return r; }
+  if (!(fee >= 0 && fee <= 1)) { r.errs.push('Escribí la comisión en % (entre 0 y 1). Si no pagás, poné 0.'); return r; }
   r.side = sl < en ? 'LONG' : 'SHORT';
   r.dist = Math.abs(en - sl) / en;
-  r.pos = b.maxRisk / r.dist;                // posición máxima (nocional) para perder exactamente el riesgo del trade
+  r.feeRate = fee / 100 * (1 + sl / en);     // entrada + salida en el stop, sobre el valor de cada una
+  r.pos = rk / (r.dist + r.feeRate);         // posición (nocional) para perder exactamente el riesgo, comisiones incluidas
+  var mg = r2(Math.min(rk * MARGIN_X, b.cap, r.pos));   // sin pasar el capital ni la posición (stops de más de 10%: 1x)
   r.levExact = r.pos / mg;
   r.lev = Math.max(1, Math.min(200, Math.floor(r.levExact + 1e-9)));
   r.posUse = r2(mg * r.lev);
-  r.loss = r2(r.posUse * r.dist);
+  r.fees = r2(r.posUse * r.feeRate);
+  r.loss = r2(r.posUse * (r.dist + r.feeRate));
   r.liq = r.side === 'LONG' ? en * (1 - 1 / r.lev) : en * (1 + 1 / r.lev);   // aproximado: margen aislado, sin mantenimiento ni comisiones
-  r.en = en; r.sl = sl; r.mg = mg;
-  if (r.levExact > 200) r.warns.push(['d', 'Necesitarías ' + nf(r.levExact, 1) + 'x y el máximo es 200x. Con 200x arriesgás ' + nf(r.loss, 2) + ' USDT: subí el margen si querés usar todo tu riesgo.']);
-  else if (r.levExact < 1) r.warns.push(['wr', 'Con este margen ni siquiera a 1x llegás al riesgo máximo: a 1x perdés ' + nf(r.loss, 2) + ' USDT si toca el stop.']);
+  r.en = en; r.sl = sl; r.mg = mg; r.rk = rk;
+  if (rk > b.maxRisk + 0.01) r.warns.push(['wr', 'Ese riesgo supera el que te permite tu plan para este trade (' + nf(b.maxRisk, 2) + ' USDT).']);
+  if (r.levExact > 200) r.warns.push(['d', 'Necesitarías ' + nf(r.levExact, 1) + 'x y el máximo es 200x. Con 200x arriesgás ' + nf(r.loss, 2) + ' USDT: tu stop está demasiado cerca de la entrada.']);
   // Si la distancia al stop es mayor o casi igual a la de liquidación (≈ 1 ÷ palanca), te liquidan antes del stop.
   if (r.dist >= 0.9 / r.lev) {
-    var minMg = r2(b.maxRisk / 0.9);
-    r.warns.push([r.dist >= 1 / r.lev ? 'd' : 'wr', 'Con ' + r.lev + 'x la liquidación (≈ ' + fp(r.liq) + ') queda ' + (r.dist >= 1 / r.lev ? 'antes que' : 'muy cerca de') + ' tu stop. Usá un margen mayor (al menos ' + nf(minMg, 2) + ' USDT) para bajar la palanca.']);
+    r.warns.push([r.dist >= 1 / r.lev ? 'd' : 'wr', 'Con ' + r.lev + 'x la liquidación (≈ ' + fp(r.liq) + ') queda ' + (r.dist >= 1 / r.lev ? 'antes que' : 'muy cerca de') + ' tu stop: bajá el riesgo.']);
   }
   return r;
 }
@@ -931,20 +942,24 @@ function calcLive() {
   var box = $('fx-cres'); if (!box || !C) return;
   var r = calcRead(), h = '', f = $('fx-cf');
   $('cf-entry-h').innerHTML = priceHint(C.entry); $('cf-sl-h').innerHTML = priceHint(C.sl);
+  var rk = num(C.risk);
+  $('cf-risk-h').innerHTML = 'Lo máximo que perdés si toca el stop, con comisiones' + (rk > 0 && r.b.cap > 0 ? ': <b>' + pc(rk / r.b.cap * 100, 2) + '</b> de tu capital' : '') + '. Por defecto, el riesgo de tu plan. Podés cambiarlo.';
   if (r.errs.length) h = r.errs.map(function (x) { return '<div class="fx-alert"><b>!</b><span>' + esc(x) + '</span></div>'; }).join('');
   else if (!r.side) h = '<div class="fx-cempty">Escribí el precio de entrada y el stop loss para calcular la palanca.</div>';
   else {
     h = '<div class="fx-chero">' +
       '<div class="main"><small>Palanca a usar</small><b>' + r.lev + 'x</b><span>' + (r.levExact >= 1 && r.levExact <= 200 && Math.abs(r.levExact - r.lev) > 0.01 ? 'Exacta: ' + nf(r.levExact, 2) + 'x, redondeada hacia abajo para no pasar tu riesgo.' : 'Con ' + nf(r.mg, 2) + ' USDT de margen.') + '</span></div>' +
+      '<div><small>Margen a usar</small><b>' + nf(r.mg, 2) + '</b><span>USDT' + (Math.abs(r.mg - r.rk * MARGIN_X) < 0.01 ? ' · riesgo × ' + MARGIN_X : '') + '</span></div>' +
       '<div><small>Dirección</small><b><em class="fx-side ' + (r.side === 'LONG' ? 'L' : 'S') + '">' + r.side + '</em></b><span>Stop ' + (r.side === 'LONG' ? 'debajo' : 'encima') + ' de la entrada</span></div>' +
       '<div><small>Distancia al stop</small><b>' + pc(r.dist * 100, 2) + '</b><span>' + fp(r.en) + ' → ' + fp(r.sl) + '</span></div>' +
       '<div><small>Tamaño de la posición</small><b>' + nf(r.posUse, 2) + '</b><span>USDT · margen × palanca</span></div>' +
-      '<div><small>Pérdida si toca el stop</small><b class="dn">−' + nf(r.loss, 2) + '</b><span>USDT · ' + pc(r.loss / r.b.cap * 100, 2) + ' del capital</span></div></div>' +
-      kv('Riesgo para este trade', nf(r.b.maxRisk, 2) + ' USDT') +
+      '<div><small>Pérdida si toca el stop</small><b class="dn">−' + nf(r.loss, 2) + '</b><span>USDT · ' + pc(r.loss / r.b.cap * 100, 2) + ' del capital' + (r.fees > 0 ? ' · incluye ' + nf(r.fees, 2) + ' de comisiones' : '') + '</span></div></div>' +
+      kv('Pérdida por precio', nf(r2(r.loss - r.fees), 2) + ' USDT') +
+      kv('Comisiones (entrada + salida)', nf(r.fees, 2) + ' USDT') +
       kv('Posición máxima con ese riesgo', nf(r.pos, 2) + ' USDT') +
       kv('Liquidación aproximada', fp(r.liq)) +
       r.warns.map(function (w) { return '<div class="fx-alert ' + w[0] + '"><b>!</b><span>' + esc(w[1]) + '</span></div>'; }).join('') +
-      '<p class="fx-sm">La liquidación es aproximada (margen aislado, sin comisiones ni margen de mantenimiento). Verificala en el exchange antes de abrir.</p>';
+      '<p class="fx-sm">La liquidación es aproximada (margen aislado, sin contar comisiones ni margen de mantenimiento). Verificala en el exchange antes de abrir.</p>';
   }
   box.innerHTML = h;
   if (f) f.innerHTML = '<button type="button" class="fx-btn full" data-act="calc-use"' + (r.side && !r.errs.length ? '' : ' disabled') + '><i class="fa-solid fa-plus"></i>Registrar operación con estos datos</button>';
@@ -1042,7 +1057,7 @@ root.addEventListener('click', function (ev) {
 });
 root.addEventListener('input', function (ev) {
   var el = ev.target;
-  if (el.hasAttribute('data-cf') && C) { C[el.getAttribute('data-cf')] = el.value; calcLive(); }
+  if (el.hasAttribute('data-cf') && C) { C[el.getAttribute('data-cf')] = el.value; if (el.id === 'cf-fee' && numP(el.value) >= 0 && numP(el.value) <= 1) feeKeep(el.value); calcLive(); }
   else if (el.hasAttribute('data-tf') && D) { var tk = el.getAttribute('data-tf'); D[tk] = el.value; liveForm(); }
   else if (el.hasAttribute('data-pf') && PD) { PD[el.getAttribute('data-pf')] = el.value; var p = $('fx-pf-prev'); if (p) p.innerHTML = planPreviewHTML(); }
   else if (el.hasAttribute('data-pr') && PD) { PD.rules[+el.getAttribute('data-pr')].text = el.value; var q = $('fx-pf-prev'); if (q) q.innerHTML = planPreviewHTML(); }
