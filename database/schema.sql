@@ -89,13 +89,24 @@ CREATE TABLE IF NOT EXISTS futures_trades (
     risk_usd     DECIMAL(18,2) NOT NULL,
     followed_plan TINYINT(1)   NOT NULL,
     broken_rules JSON          NULL,              -- ids de reglas incumplidas
-    setup        VARCHAR(20)   NULL,              -- MECHA, ABC, MECHA_ABC, OTROS (opcional)
+    setup        VARCHAR(20)   NULL,              -- setup de las operaciones viejas: MECHA, ABC, MECHA_ABC, OTROS
+    setups       JSON          NULL,              -- ids de futures_setups que combinó el usuario
     notes        VARCHAR(500)  NOT NULL DEFAULT '',
+    charts       JSON          NULL,              -- capturas del gráfico (nombres de archivo en storage/trades)
     created_at   DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at   DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     KEY idx_ft_user_time (user_id, traded_at),
     KEY idx_ft_account_time (account_id, traded_at),
     CONSTRAINT fk_ft_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Setups de trading: los define el super admin y el usuario elige uno o combina varios en cada operación
+CREATE TABLE IF NOT EXISTS futures_setups (
+    id         INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    name       VARCHAR(40)  NOT NULL,
+    active     TINYINT(1)   NOT NULL DEFAULT 1,   -- 0 = no se ofrece en operaciones nuevas
+    created_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_fs_name (name)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Lecturas de capturas con IA: límite diario por usuario y seguimiento de costo (tokens)

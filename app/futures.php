@@ -10,7 +10,6 @@ const FUTURES_DEFAULT_RULES = [
     ['id' => 'r4', 'text' => 'No aumentar el riesgo después de una pérdida.', 'auto' => 'riskup'],
 ];
 const FUTURES_AUTO_RULES = ['risk', 'maxops', 'dayloss', 'riskup'];
-const FUTURES_SETUPS = ['MECHA', 'ABC', 'MECHA_ABC', 'OTROS'];
 
 /** Convierte "1.234,56", "1,234.56", "15,5" o "15.5" en float. NAN si no es número. */
 function parse_amount(mixed $v): float
@@ -54,6 +53,196 @@ function parse_price(mixed $v): float
         return (float) str_replace(',', '.', (string) $t);
     }
     return parse_amount($v);
+}
+
+/* ── setups: los define el super admin (admin/setups.php); el usuario elige uno o combina varios ── */
+
+/** ¿Ya se corrió el SQL de setups e imágenes? Si no, futuros sigue funcionando sin esas dos opciones. */
+function futures_schema_ready(): bool
+{
+    static $ready = null;
+    if ($ready === null) {
+        try {
+            db()->query('SELECT s.id, t.setups, t.charts FROM futures_setups s, futures_trades t LIMIT 0');
+            $ready = true;
+        } catch (PDOException $ex) {
+            if (!in_array($ex->getCode(), ['42S02', '42S22'], true)) {   // tabla o columna inexistente
+                throw $ex;
+            }
+            $ready = false;
+        }
+    }
+    return $ready;
+}
+
+/** Todos los setups, también los inactivos (hacen falta para mostrar las operaciones que ya los usan). */
+function futures_setups(): array
+{
+    if (!futures_schema_ready()) {
+        return [];
+    }
+    return array_map(static fn(array $s) => [
+        'id'     => (int) $s['id'],
+        'name'   => $s['name'],
+        'active' => (bool) $s['active'],
+    ], db()->query('SELECT id, name, active FROM futures_setups ORDER BY name')->fetchAll());
+}
+
+/** Cantidad de operaciones que usan cada setup: [id => cantidad]. */
+function futures_setups_usage(): array
+{
+    $n = [];
+    foreach (db()->query('SELECT setups FROM futures_trades WHERE setups IS NOT NULL')->fetchAll(PDO::FETCH_COLUMN) as $json) {
+        foreach (json_decode((string) $json, true) ?: [] as $id) {
+            $n[(int) $id] = ($n[(int) $id] ?? 0) + 1;
+        }
+    }
+    return $n;
+}
+
+/** Alta ($id null) o cambio de nombre. Devuelve el error o null. */
+function futures_setup_save(?int $id, string $name): ?string
+{
+    $name = trim((string) preg_replace('/\s+/u', ' ', $name));
+    if ($name === '') {
+        return 'Escribí el nombre del setup.';
+    }
+    if (mb_strlen($name) > 40) {
+        return 'El nombre del setup puede tener hasta 40 caracteres.';
+    }
+    $dup = db()->prepare('SELECT 1 FROM futures_setups WHERE name = ? AND id <> ?');
+    $dup->execute([$name, $id ?? 0]);
+    if ($dup->fetchColumn()) {
+        return 'Ya existe un setup con ese nombre.';
+    }
+    if ($id) {
+        db()->prepare('UPDATE futures_setups SET name = ? WHERE id = ?')->execute([$name, $id]);
+    } else {
+        db()->prepare('INSERT INTO futures_setups (name) VALUES (?)')->execute([$name]);
+    }
+    return null;
+}
+
+/* ── capturas del gráfico de cada operación (storage/trades, solo se ven por futuros_imagen.php) ──
+   Seguridad: nunca se guarda lo que manda el navegador. Se comprueba que sea un JPEG real y el servidor lo
+   vuelve a generar desde los píxeles, así cualquier código o dato escondido en el archivo se pierde. El nombre
+   y la extensión los pone el servidor, y la carpeta no es accesible por web. */
+
+const FUTURES_CHARTS_MAX       = 5;                  // imágenes por operación
+const FUTURES_CHARTS_MAX_USER  = 2000;               // imágenes por usuario (para que nadie llene el disco)
+const FUTURES_CHART_MAX_BYTES  = 2 * 1024 * 1024;
+const FUTURES_CHART_MAX_SIDE   = 2560;               // px
+
+function futures_chart_dir(): string
+{
+    $dir = APP_ROOT . '/storage/trades';
+    if (!is_dir($dir)) {
+        @mkdir($dir, 0755, true);
+    }
+    // storage/ no se sube con el deploy: la protección se crea acá si falta
+    if (is_dir($dir) && !is_file($dir . '/.htaccess')) {
+        @file_put_contents($dir . '/.htaccess', "Require all denied\n");
+    }
+    return $dir;
+}
+
+/** Verifica una imagen y devuelve [error, JPEG nuevo generado por el servidor]. */
+function futures_chart_clean(mixed $dataUrl): array
+{
+    $bad    = ['Una de las imágenes no es válida. Subí una captura en JPG, PNG o WebP.', null];
+    $prefix = 'data:image/jpeg;base64,';   // el navegador siempre la convierte a JPEG antes de mandarla
+    if (!is_string($dataUrl) || !str_starts_with($dataUrl, $prefix)) {
+        return $bad;
+    }
+    if (strlen($dataUrl) > FUTURES_CHART_MAX_BYTES * 1.4) {
+        return ['Una de las imágenes es demasiado grande.', null];
+    }
+    $bin = base64_decode(substr($dataUrl, strlen($prefix)), true);
+    if ($bin === false || !str_starts_with($bin, "\xFF\xD8\xFF")) {
+        return $bad;
+    }
+    // Medidas antes de abrirla: evita imágenes chicas en bytes pero gigantes en memoria
+    $info = @getimagesizefromstring($bin);
+    if (!$info || $info[2] !== IMAGETYPE_JPEG || $info[0] < 1 || $info[1] < 1) {
+        return $bad;
+    }
+    if ($info[0] > FUTURES_CHART_MAX_SIDE || $info[1] > FUTURES_CHART_MAX_SIDE) {
+        return ['Una de las imágenes tiene demasiada resolución.', null];
+    }
+    if (!function_exists('imagecreatefromstring')) {
+        error_log('futures_chart_clean: falta la extensión GD de PHP');
+        return ['El servidor no puede verificar imágenes en este momento. Guardá la operación sin imagen y avisanos.', null];
+    }
+    $img = @imagecreatefromstring($bin);
+    if (!$img) {
+        return $bad;
+    }
+    ob_start();
+    $ok  = imagejpeg($img, null, 88);
+    $new = (string) ob_get_clean();
+    return $ok && $new !== '' ? [null, $new] : $bad;
+}
+
+/** Verifica y guarda una captura. Devuelve [error, nombre del archivo]. */
+function futures_chart_store(int $userId, mixed $dataUrl): array
+{
+    [$error, $jpeg] = futures_chart_clean($dataUrl);
+    if ($error) {
+        return [$error, null];
+    }
+    $dir = futures_chart_dir();
+    if (count(glob($dir . '/' . $userId . '-*.jpg') ?: []) >= FUTURES_CHARTS_MAX_USER) {
+        return ['Llegaste al máximo de imágenes guardadas. Quitá algunas de operaciones viejas.', null];
+    }
+    $name = $userId . '-' . bin2hex(random_bytes(16)) . '.jpg';
+    if (!is_file($dir . '/.htaccess') || @file_put_contents($dir . '/' . $name, $jpeg) !== strlen($jpeg)) {
+        error_log('futures_chart_store: no se pudo escribir en ' . $dir);
+        futures_chart_unlink($name);
+        return ['No se pudo guardar la imagen del gráfico en el servidor.', null];
+    }
+    @chmod($dir . '/' . $name, 0640);
+    return [null, $name];
+}
+
+/** Nombres de archivo guardados en la columna charts. */
+function futures_chart_names(?string $json): array
+{
+    return array_values(array_filter(json_decode((string) $json, true) ?: [], 'is_string'));
+}
+
+/** Identificador corto de una captura para el navegador (el nombre del archivo no se muestra). */
+function futures_chart_key(string $name): string
+{
+    return substr($name, -12, 8);
+}
+
+/** Ruta de una captura guardada, o null si no existe. */
+function futures_chart_path(?string $name): ?string
+{
+    if (!$name || !preg_match('/^\d+-[a-f0-9]{32}\.jpg$/', $name)) {
+        return null;
+    }
+    $path = APP_ROOT . '/storage/trades/' . $name;
+    return is_file($path) ? $path : null;
+}
+
+function futures_chart_unlink(?string $name): void
+{
+    $path = futures_chart_path($name);
+    if ($path) {
+        @unlink($path);
+    }
+}
+
+/** Capturas de un usuario, o solo las de una de sus bitácoras (para borrarlas junto con las operaciones). */
+function futures_charts_of(int $userId, ?int $accountId = null): array
+{
+    if (!futures_schema_ready()) {
+        return [];
+    }
+    $stmt = db()->prepare('SELECT charts FROM futures_trades WHERE user_id = ? AND charts IS NOT NULL' . ($accountId ? ' AND account_id = ?' : ''));
+    $stmt->execute($accountId ? [$userId, $accountId] : [$userId]);
+    return array_merge([], ...array_map('futures_chart_names', $stmt->fetchAll(PDO::FETCH_COLUMN)));
 }
 
 /* ── bitácoras (cada una con su plan, capital y operaciones) ── */
@@ -134,12 +323,14 @@ function futures_account_rename(int $userId, int $accountId, mixed $name): array
 /** Borra la bitácora con su plan y todas sus operaciones. */
 function futures_account_delete(int $userId, int $accountId): void
 {
+    $charts = futures_charts_of($userId, $accountId);
     $pdo = db();
     $pdo->beginTransaction();
     $pdo->prepare('DELETE FROM futures_trades WHERE account_id = ? AND user_id = ?')->execute([$accountId, $userId]);
     $pdo->prepare('DELETE FROM futures_plans WHERE account_id = ? AND user_id = ?')->execute([$accountId, $userId]);
     $pdo->prepare('DELETE FROM futures_accounts WHERE id = ? AND user_id = ?')->execute([$accountId, $userId]);
     $pdo->commit();
+    array_map('futures_chart_unlink', $charts);
     if (($_SESSION['fx_account'] ?? null) === $accountId) {
         unset($_SESSION['fx_account']);
     }
@@ -189,6 +380,8 @@ function futures_trades(int $userId, ?int $accountId): array
         'plan'    => (bool) $t['followed_plan'],
         'broken'  => json_decode((string) $t['broken_rules'], true) ?: [],
         'setup'   => $t['setup'],
+        'setups'  => array_map('intval', json_decode((string) ($t['setups'] ?? ''), true) ?: []),
+        'charts'  => array_map('futures_chart_key', futures_chart_names($t['charts'] ?? null)),
         'notes'   => $t['notes'],
         'created' => strtotime($t['created_at']) * 1000,
     ], $stmt->fetchAll());
@@ -201,6 +394,7 @@ function futures_state(int $userId, ?int $accountId): array
         'account'  => $accountId,
         'plans'    => futures_plans($userId, $accountId),
         'trades'   => futures_trades($userId, $accountId),
+        'setups'   => futures_setups(),
     ];
 }
 
@@ -299,58 +493,98 @@ function futures_trade_cap_ref(int $userId, int $accountId, ?int $id): float
 function futures_trade_save(int $userId, int $accountId, array $in): array
 {
     $id     = filter_var($in['id'] ?? null, FILTER_VALIDATE_INT) ?: null;
+    $old    = null;
+    if ($id) {
+        $stmt = db()->prepare('SELECT * FROM futures_trades WHERE id = ? AND user_id = ? AND account_id = ?');
+        $stmt->execute([$id, $userId, $accountId]);
+        $old = $stmt->fetch() ?: null;
+        if (!$old) {
+            return [['La operación no existe en esta bitácora.'], null];
+        }
+    }
     $dt     = (string) ($in['dt'] ?? '');
     $ts     = preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/', $dt) ? strtotime($dt) : false;
     $asset  = strtoupper(preg_replace('/[^A-Za-z0-9.\-\/]/', '', (string) ($in['asset'] ?? '')));
     $asset  = substr($asset, 0, 20);
-    $side   = in_array($in['side'] ?? '', ['LONG', 'SHORT'], true) ? $in['side'] : null;
     $result = in_array($in['result'] ?? '', ['WIN', 'LOSS', 'BE'], true) ? $in['result'] : null;
     $capRef = futures_trade_cap_ref($userId, $accountId, $id);   // no editable: lo fija el servidor
     $margin = parse_amount($in['margin'] ?? '');
     $lev    = parse_amount($in['lev'] ?? '');
     $entryIn = trim((string) ($in['entry'] ?? ''));
     $slIn    = trim((string) ($in['sl'] ?? ''));
-    $entry  = $entryIn === '' ? null : parse_price($entryIn);   // opcionales
+    $entry  = $entryIn === '' ? null : parse_price($entryIn);
     $sl     = $slIn === '' ? null : parse_price($slIn);
+    // La dirección no la elige el usuario: stop por debajo de la entrada = Long, por encima = Short.
+    $side   = $entry > 0 && $sl > 0 && $entry !== $sl ? ($sl < $entry ? 'LONG' : 'SHORT') : null;
+    // Operaciones de antes de que los precios fueran obligatorios: se pueden editar sin completarlos.
+    $noPrices = $old && ($old['entry_price'] === null || $old['stop_loss'] === null) && ($entry === null || $sl === null);
+    if ($noPrices) {
+        $side = $old['side'];
+    }
     $pnlAbs = parse_amount($in['pnl'] ?? '');
     $risk   = parse_amount($in['risk'] ?? '');
     $plan   = $in['plan'] ?? null;
     $broken = array_values(array_filter((array) ($in['broken'] ?? []), static fn($x) => is_string($x) && preg_match('/^[a-z0-9]{1,16}$/i', $x)));
     $notes  = mb_substr(trim((string) ($in['notes'] ?? '')), 0, 500);
-    $setup  = in_array($in['setup'] ?? null, FUTURES_SETUPS, true) ? $in['setup'] : null;   // opcional
+    // Setups elegidos: activos, o inactivos que la operación ya tenía.
+    $oldSetups = $old ? array_map('intval', json_decode((string) ($old['setups'] ?? ''), true) ?: []) : [];
+    $all       = futures_setups();
+    $active    = array_column(array_filter($all, static fn(array $s) => $s['active']), 'id');
+    $allowed   = array_filter(array_column($all, 'id'), static fn(int $x) => in_array($x, $active, true) || in_array($x, $oldSetups, true));
+    $wanted    = array_filter((array) ($in['setups'] ?? []), 'is_int');
+    $setups    = array_values(array_intersect($allowed, $wanted));
+    sort($setups);
+    $keepOldSetup = $old && !$oldSetups && !$setups;   // operación vieja que se edita sin elegir setup nuevo
 
     $e = [];
     if ($ts === false) $e[] = 'Indicá la fecha y hora.';
     elseif ($ts > time() + 6 * 3600) $e[] = 'La fecha no puede estar en el futuro.';
     if ($asset === '') $e[] = 'Escribí el activo operado.';
-    if (!$side) $e[] = 'Elegí Long o Short.';
     if (!($capRef > 0) && futures_plans($userId, $accountId)) $e[] = 'Tu capital actual es 0 o negativo: no se pueden registrar operaciones.';
     if (!($margin > 0)) $e[] = 'El margen utilizado debe ser mayor que 0.';
     elseif ($capRef > 0 && $margin > $capRef) $e[] = 'El margen no puede superar tu capital de referencia.';
     if (!($lev >= 1 && $lev <= 200)) $e[] = 'El apalancamiento debe estar entre 1x y 200x.';
-    if ($entry !== null && !($entry > 0 && $entry < 1e12)) $e[] = 'El precio de entrada debe ser un número mayor que 0 (o dejalo vacío).';
-    if ($sl !== null && !($sl > 0 && $sl < 1e12)) $e[] = 'El stop loss debe ser un número mayor que 0 (o dejalo vacío).';
-    if ($entry > 0 && $sl > 0 && $side && $entry < 1e12 && $sl < 1e12) {
-        if ($side === 'LONG' && $sl >= $entry) $e[] = 'En un Long el stop loss tiene que estar por debajo del precio de entrada.';
-        if ($side === 'SHORT' && $sl <= $entry) $e[] = 'En un Short el stop loss tiene que estar por encima del precio de entrada.';
-    }
+    if ($entry === null ? !$noPrices : !($entry > 0 && $entry < 1e12)) $e[] = 'Escribí el precio de entrada (mayor que 0).';
+    if ($sl === null ? !$noPrices : !($sl > 0 && $sl < 1e12)) $e[] = 'Escribí el stop loss (mayor que 0).';
+    if ($entry > 0 && $entry === $sl) $e[] = 'El stop loss no puede ser igual al precio de entrada.';
     if (!$result) $e[] = 'Elegí el resultado: Win, Loss o Break even.';
     elseif ($result !== 'BE' && !(abs($pnlAbs) > 0)) $e[] = 'Escribí el P&L en USDT (mayor que 0).';
     elseif ($result === 'BE' && ($in['pnl'] ?? '') !== '' && is_nan($pnlAbs)) $e[] = 'El P&L del break even debe ser un número.';
     if (!($risk > 0)) $e[] = 'Escribí el riesgo asumido en USDT (mayor que 0).';
     elseif ($capRef > 0 && $risk > $capRef) $e[] = 'El riesgo no puede superar tu capital de referencia.';
     if ($result === 'LOSS' && $capRef > 0 && abs($pnlAbs) > $capRef) $e[] = 'La pérdida no puede ser mayor que tu capital de referencia.';
+    if (!$setups && $active && !$keepOldSetup) $e[] = 'Elegí el setup de la operación.';
     if (!is_bool($plan)) $e[] = 'Respondé si cumpliste tu plan.';   // qué regla se incumplió es opcional
     if (!futures_plans($userId, $accountId)) $e[] = 'Primero configurá tu plan.';
     if ($e) {
         return [$e, null];
     }
-    if ($id) {
-        $exists = db()->prepare('SELECT 1 FROM futures_trades WHERE id = ? AND user_id = ? AND account_id = ?');
-        $exists->execute([$id, $userId, $accountId]);
-        if (!$exists->fetchColumn()) {
-            return [['La operación no existe en esta bitácora.'], null];
+
+    // Capturas del gráfico: sin 'charts' quedan como estaban; si viene, es la lista completa y en orden:
+    // identificador de una que ya tenía, o data URL de una nueva.
+    $oldCharts = futures_chart_names($old['charts'] ?? null);
+    $charts    = $oldCharts;
+    $added     = [];
+    if (array_key_exists('charts', $in) && futures_schema_ready()) {
+        $list = is_array($in['charts']) ? array_values($in['charts']) : [];
+        if (count($list) > FUTURES_CHARTS_MAX) {
+            return [['Podés subir hasta ' . FUTURES_CHARTS_MAX . ' imágenes por operación.'], null];
         }
+        $byKey  = array_combine(array_map('futures_chart_key', $oldCharts), $oldCharts);
+        $charts = [];
+        foreach ($list as $item) {
+            $name = is_string($item) ? ($byKey[$item] ?? null) : null;
+            if (!$name) {
+                [$err, $name] = futures_chart_store($userId, $item);
+                if ($err) {
+                    array_map('futures_chart_unlink', $added);
+                    return [[$err], null];
+                }
+                $added[] = $name;
+            }
+            $charts[] = $name;
+        }
+        $charts = array_values(array_unique($charts));
     }
 
     $pnl = match ($result) {
@@ -361,26 +595,45 @@ function futures_trade_save(int $userId, int $accountId, array $in): array
     $row = [
         date('Y-m-d H:i:s', $ts), $asset, $side, round($capRef, 2), round($margin, 2), round($lev, 2),
         $entry !== null ? round($entry, 8) : null, $sl !== null ? round($sl, 8) : null, $result,
-        round($pnl, 2), round($risk, 2), $plan ? 1 : 0, $plan ? null : json_encode($broken), $setup, $notes,
+        round($pnl, 2), round($risk, 2), $plan ? 1 : 0, $plan ? null : json_encode($broken),
+        $keepOldSetup ? $old['setup'] : null, $setups ? json_encode($setups) : null, $notes, $charts ? json_encode($charts) : null,
     ];
 
-    if ($id) {
-        $stmt = db()->prepare(
-            'UPDATE futures_trades SET traded_at = ?, asset = ?, side = ?, cap_ref = ?, margin = ?, leverage = ?, entry_price = ?, stop_loss = ?, result = ?,
-             pnl = ?, risk_usd = ?, followed_plan = ?, broken_rules = ?, setup = ?, notes = ? WHERE id = ? AND user_id = ? AND account_id = ?'
-        );
-        $stmt->execute([...$row, $id, $userId, $accountId]);
-        return [[], $id];
+    $new = ', setups = ?, notes = ?, charts = ?';
+    if (!futures_schema_ready()) {
+        $new = ', notes = ?';
+        unset($row[14], $row[16]);   // setups y charts
+        $row = array_values($row);
     }
+    $set = 'traded_at = ?, asset = ?, side = ?, cap_ref = ?, margin = ?, leverage = ?, entry_price = ?, stop_loss = ?, result = ?,
+            pnl = ?, risk_usd = ?, followed_plan = ?, broken_rules = ?, setup = ?' . $new;
 
-    db()->prepare(
-        'INSERT INTO futures_trades (traded_at, asset, side, cap_ref, margin, leverage, entry_price, stop_loss, result, pnl, risk_usd, followed_plan, broken_rules, setup, notes, user_id, account_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-    )->execute([...$row, $userId, $accountId]);
-    return [[], (int) db()->lastInsertId()];
+    try {
+        if ($id) {
+            db()->prepare(
+                'UPDATE futures_trades SET ' . $set . ' WHERE id = ? AND user_id = ? AND account_id = ?'
+            )->execute([...$row, $id, $userId, $accountId]);
+            array_map('futures_chart_unlink', array_diff($oldCharts, $charts));
+            return [[], $id];
+        }
+        db()->prepare(
+            'INSERT INTO futures_trades SET ' . $set . ', user_id = ?, account_id = ?'
+        )->execute([...$row, $userId, $accountId]);
+        return [[], (int) db()->lastInsertId()];
+    } catch (Throwable $ex) {
+        array_map('futures_chart_unlink', $added);   // no dejar imágenes sueltas si falla la base
+        throw $ex;
+    }
 }
 
 function futures_trade_delete(int $userId, int $accountId, int $id): void
 {
+    $charts = [];
+    if (futures_schema_ready()) {
+        $stmt = db()->prepare('SELECT charts FROM futures_trades WHERE id = ? AND user_id = ? AND account_id = ?');
+        $stmt->execute([$id, $userId, $accountId]);
+        $charts = futures_chart_names($stmt->fetchColumn() ?: null);
+    }
     db()->prepare('DELETE FROM futures_trades WHERE id = ? AND user_id = ? AND account_id = ?')->execute([$id, $userId, $accountId]);
+    array_map('futures_chart_unlink', $charts);
 }

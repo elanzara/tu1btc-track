@@ -58,6 +58,7 @@ $fbBadge      = $fbUnread ? '<span class="nav-count" title="' . $fbUnread . ' si
                 <?php endif; ?>
                 <?php if (is_superadmin($user)): ?>
                     <a class="linknav <?= $activeNav === 'usuarios' ? 'active' : '' ?>" href="<?= e(url('admin/usuarios.php')) ?>">Usuarios</a>
+                    <a class="linknav <?= $activeNav === 'setups' ? 'active' : '' ?>" href="<?= e(url('admin/setups.php')) ?>">Setups</a>
                 <?php endif; ?>
             </nav>
         <?php endif; ?>
@@ -91,6 +92,9 @@ $fbBadge      = $fbUnread ? '<span class="nav-count" title="' . $fbUnread . ' si
                         <?php if (is_superadmin($user)): ?>
                             <a href="<?= e(url('admin/usuarios.php')) ?>" class="user-dropdown-item" role="menuitem">
                                 <i class="fas fa-users-gear"></i><span>Usuarios</span>
+                            </a>
+                            <a href="<?= e(url('admin/setups.php')) ?>" class="user-dropdown-item" role="menuitem">
+                                <i class="fas fa-layer-group"></i><span>Setups</span>
                             </a>
                         <?php endif; ?>
                         <div class="user-dropdown-divider"></div>
@@ -168,6 +172,9 @@ $fbBadge      = $fbUnread ? '<span class="nav-count" title="' . $fbUnread . ' si
                 <span class="side-title side-mobile-only">Administración</span>
                 <a class="side-link side-mobile-only <?= $activeNav === 'usuarios' ? 'active' : '' ?>" href="<?= e(url('admin/usuarios.php')) ?>">
                     <span class="side-ico"><i class="fa-solid fa-users-gear"></i></span><span>Usuarios</span>
+                </a>
+                <a class="side-link side-mobile-only <?= $activeNav === 'setups' ? 'active' : '' ?>" href="<?= e(url('admin/setups.php')) ?>">
+                    <span class="side-ico"><i class="fa-solid fa-layer-group"></i></span><span>Setups</span>
                 </a>
             <?php endif; ?>
         </nav>

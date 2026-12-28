@@ -109,7 +109,9 @@ function user_set_active(int $id, bool $active): void
 
 function user_delete(int $id): void
 {
+    $charts = futures_charts_of($id);
     db()->prepare('DELETE FROM users WHERE id = ?')->execute([$id]);
+    array_map('futures_chart_unlink', $charts);
 }
 
 function count_active_superadmins(): int

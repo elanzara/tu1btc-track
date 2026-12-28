@@ -448,6 +448,9 @@ html.dark .badge-red { color: #f87171; }
 .user-cell { display: flex; align-items: center; gap: .6rem; }
 .row-actions { display: inline-flex; gap: .15rem; justify-content: flex-end; }
 .row-actions form { display: inline; }
+.setup-name { display: flex; align-items: center; gap: .4rem; flex: 1; }
+.setup-name .input-field { height: 40px; max-width: 320px; border-width: 1px; }
+.setup-name input { padding-left: 1rem; }
 
 .pagination { display: flex; justify-content: center; align-items: center; gap: 1.25rem; margin-top: 1.25rem; color: var(--muted); }
 .pagination a { font-weight: 500; }
@@ -604,3 +607,4 @@ html.dark .login-logo { filter: drop-shadow(0 0 1px rgba(255, 255, 255, .6)); }
 .fb-card-m { font-size: 1rem; line-height: 1.5; overflow-wrap: anywhere; }
 .fb-card-cta { flex: none; font-weight: 600; color: var(--orange); white-space: nowrap; }
 @media (max-width: 600px) { .fb-card { flex-wrap: wrap; } .fb-card-cta { width: 100%; text-align: right; } }
+@media (max-width: 768px) { .setup-name { flex: 1; min-width: 0; margin-left: 1rem; } .setup-name input { min-width: 0; width: 100%; } }

@@ -25,6 +25,8 @@ $columns = [
         'stop_loss'   => 'DECIMAL(20,8) NULL AFTER entry_price',
         'account_id'  => 'INT UNSIGNED NULL AFTER user_id',
         'setup'       => 'VARCHAR(20) NULL AFTER broken_rules',
+        'setups'      => 'JSON NULL AFTER setup',
+        'charts'      => 'JSON NULL AFTER notes',
     ],
     'futures_plans' => [
         'account_id'  => 'INT UNSIGNED NULL AFTER user_id',

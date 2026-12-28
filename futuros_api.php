@@ -75,12 +75,6 @@ switch ($in['action'] ?? '') {
         [$errors, $id] = futures_trade_save($uid, need_account($acc), $data);
         api_out($errors ? ['ok' => false, 'errors' => $errors] : ['ok' => true, 'id' => $id, 'state' => futures_state($uid, $acc)]);
 
-    case 'trade_image':
-        // Solo lee la captura y devuelve datos para completar el formulario; no guarda nada.
-        @set_time_limit(120);
-        [$errors, $read] = futures_image_read($uid, $data['image'] ?? null);
-        api_out($errors ? ['ok' => false, 'errors' => $errors] : ['ok' => true, 'read' => $read]);
-
     case 'trade_delete':
         futures_trade_delete($uid, need_account($acc), (int) ($data['id'] ?? 0));
         api_out(['ok' => true, 'state' => futures_state($uid, $acc)]);

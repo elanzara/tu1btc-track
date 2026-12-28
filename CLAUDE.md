@@ -20,8 +20,12 @@ Ver `README.md` para instalación local, estructura de carpetas y seguridad.
 - `crypto.php`: bloques Trading futuros, Spot, La Scaloneta, La Atrevida. Solo **Trading futuros** está hecho
   (`futuros.php`, `futuros_api.php`, `app/futures.php`): bitácora de trading con varias cuentas, planes,
   stats, calculadora de apalancamiento, "Riesgo para tu próximo trade".
-- "Cargar desde imagen": lee capturas de PnL de exchanges con la API de Claude (`app/futures_image.php`,
-  bloque `ai` de la config). Solo precarga el formulario, nunca guarda.
+- Registro de operaciones siempre manual: entrada, stop y setup obligatorios; Long/Short se calcula con entrada y stop.
+- Setups definidos por el super admin (`admin/setups.php`, tabla `futures_setups`); el usuario elige uno o combina varios
+  y el Panel muestra "Rendimiento por setup".
+- Capturas del gráfico (TradingView) opcionales, hasta 5 por operación: el servidor las verifica y las vuelve a generar con GD
+  (`futures_chart_clean`), las guarda en `storage/trades/` (sin acceso web) y las sirve con `futuros_imagen.php`.
+- `app/futures_image.php` (lectura de capturas de PnL con la API de Claude) quedó sin uso desde el formulario.
 - Sección Feedback (`feedback.php`, `app/feedback.php`, `admin/usuario_feedback.php`).
 - Pendiente: Spot, La Scaloneta, La Atrevida (preguntar al usuario qué son antes de construirlos).
 

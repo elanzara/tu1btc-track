@@ -10,7 +10,8 @@ $boot = [
     'back'     => url('crypto.php'),
     'nombre'   => $user['nombre'],
     'rules'    => FUTURES_DEFAULT_RULES,
-    'imgRead'  => futures_image_enabled(),
+    'chart'    => url('futuros_imagen.php'),
+    'chartMax' => futures_schema_ready() ? FUTURES_CHARTS_MAX : 0,
     'feedback' => futures_feedback_boot($user),
     'state'    => futures_state((int) $user['id'], futures_account_current((int) $user['id'], $_GET['bitacora'] ?? null)),
 ];
