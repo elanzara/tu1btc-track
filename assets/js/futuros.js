@@ -385,8 +385,7 @@ function nextRiskHTML(E) {
 }
 function renderPanel(v, E, s) {
   var p = plan(), rs = riskState(E), first = String(BOOT.nombre || '').split(' ')[0];
-  var h = head('Panel · ' + esc(accName()), 'Hola, <span class="gt">' + esc(first) + '</span>', 'Plan v' + S.plans.length + ' · riesgo máx. ' + pc(p.riskPct, 2) + ' por operación · ' + p.maxOps + ' operaciones por día · pérdida diaria máx. ' + pc(p.maxLossPct, 2),
-    '<button type="button" class="fx-btn ghost sm" data-act="tab" data-v="log"><i class="fa-solid fa-list"></i>Bitácora</button>' + BTN_NEW);
+  var h = head('Panel · ' + esc(accName()), 'Hola, <span class="gt">' + esc(first) + '</span>', 'Plan v' + S.plans.length + ' · riesgo máx. ' + pc(p.riskPct, 2) + ' por operación · ' + p.maxOps + ' operaciones por día · pérdida diaria máx. ' + pc(p.maxLossPct, 2));
   var fb = BOOT.feedback;
   if (fb) h += '<a class="fx-fb" href="' + esc(fb.url) + '"><span class="fx-fb-i"><i class="fa-regular fa-comments"></i></span><span class="fx-fb-b"><span class="fx-k gd">Nuevo feedback' + (fb.n > 1 ? ' · ' + fb.n + ' sin leer' : '') + ' · ' + esc(fb.author) + ' · ' + fdt(fb.at) + '</span><span class="fx-fb-m">' + esc(fb.msg) + '</span></span><span class="fx-link">Ver</span></a>';
   h += nextRiskHTML(E);
