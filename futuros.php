@@ -40,6 +40,7 @@ view('header', [
         <section class="fx-view" id="fx-v-ob" hidden></section>
         <section class="fx-view" id="fx-v-panel" hidden></section>
         <section class="fx-view" id="fx-v-log" hidden></section>
+        <section class="fx-view" id="fx-v-bal" hidden></section>
         <section class="fx-view" id="fx-v-plan" hidden></section>
     </main>
 

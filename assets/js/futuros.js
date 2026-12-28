@@ -16,7 +16,7 @@ var SETUPS = [['MECHA', 'Mecha'], ['ABC', 'ABC'], ['MECHA_ABC', 'Mecha + ABC'], 
 function setupLabel(k) { for (var i = 0; i < SETUPS.length; i++) if (SETUPS[i][0] === k) return SETUPS[i][1]; return ''; }
 var MES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 var DIAS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
-var TABS = [['panel', 'Panel', 'fa-solid fa-table-cells-large'], ['log', 'Bitácora', 'fa-solid fa-list'], ['plan', 'Mi plan', 'fa-solid fa-sliders']];
+var TABS = [['panel', 'Panel', 'fa-solid fa-table-cells-large'], ['log', 'Bitácora', 'fa-solid fa-list'], ['bal', 'Balance', 'fa-solid fa-calendar-days'], ['plan', 'Mi plan', 'fa-solid fa-sliders']];
 
 function $(id) { return document.getElementById(id); }
 
@@ -72,10 +72,17 @@ function num(v) {
   var n = Number(t);
   return isFinite(n) ? (neg ? -n : n) : NaN;
 }
+// Precio de un activo: un solo punto o coma siempre es el decimal ("2.345" = 2,345). El resto, como num().
+function priceTxt(v) { return String(v == null ? '' : v).replace(/usdt|usd|[\s$%x]/gi, ''); }
+function numP(v) { var t = priceTxt(v); return /^\d+[.,]\d+$/.test(t) ? Number(t.replace(',', '.')) : num(v); }
+// "60.000" puede haber querido decir sesenta mil: se avisa cómo se lee
+function priceHint(v) {
+  var t = priceTxt(v); if (!/^[1-9]\d{0,2}[.,]\d{3}$/.test(t)) return '';
+  return 'Se lee como <b>' + esc(t.replace('.', ',')) + '</b>. Si son miles, escribí <b>' + t.replace(/[.,]/, '') + '</b>, sin separador.';
+}
 function dkey(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
 function todayKey() { return dkey(new Date()); }
 function dtLocal(ts) { var d = new Date(ts); return dkey(d) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes()); }
-function addDays(k, n) { var p = k.split('-'), d = new Date(+p[0], +p[1] - 1, +p[2]); d.setDate(d.getDate() + n); return dkey(d); }
 function fdate(k) { var p = String(k).split('-'); return +p[2] + ' ' + MES[+p[1] - 1]; }
 function wday(k) { var p = k.split('-'); return DIAS[new Date(+p[0], +p[1] - 1, +p[2]).getDay()]; }
 function fdt(ts) { var d = new Date(ts); return d.getDate() + ' ' + MES[d.getMonth()] + ' · ' + pad(d.getHours()) + ':' + pad(d.getMinutes()); }
@@ -164,18 +171,19 @@ function render() {
   var on = hasPlan() && !NEWACC;
   $('fx-top').hidden = !on; $('fx-bnav').hidden = !on;
   $('fx-acc-n').textContent = accName();
-  ['ob', 'panel', 'log', 'plan'].forEach(function (k) { $('fx-v-' + k).hidden = true; });
+  ['ob', 'panel', 'log', 'bal', 'plan'].forEach(function (k) { $('fx-v-' + k).hidden = true; });
   if (!on) { $('fx-v-ob').hidden = false; renderOb(); return; }
   if (!TABS.some(function (x) { return x[0] === UI.tab; })) UI.tab = 'panel';
   var tab = UI.tab, E = evaluate(), s = stats(E.list);
   $('fx-cap').innerHTML = usd(E.capital) + '<small>USDT</small>';
   $('fx-day').textContent = 'Hoy · ' + wday(todayKey()) + ' ' + fdate(todayKey());
   $('fx-tabs').innerHTML = TABS.map(function (x) { return '<button type="button" class="' + (tab === x[0] ? 'on' : '') + '" data-act="tab" data-v="' + x[0] + '"' + (tab === x[0] ? ' aria-current="page"' : '') + '>' + x[1] + '</button>'; }).join('');
-  var bn = [TABS[0], TABS[1], ['__fab'], TABS[2]];
+  var bn = [TABS[0], TABS[1], ['__fab'], TABS[2], TABS[3]];
   $('fx-bnav').innerHTML = bn.map(function (x) { return x[0] === '__fab' ? '<button type="button" class="fab" data-act="new" aria-label="Registrar operación"><span><i class="fa-solid fa-plus"></i></span></button>' : '<button type="button" class="' + (tab === x[0] ? 'on' : '') + '" data-act="tab" data-v="' + x[0] + '"><i class="' + x[2] + '"></i>' + x[1] + '</button>'; }).join('');
   var v = $('fx-v-' + tab); v.hidden = false;
   if (tab === 'panel') renderPanel(v, E, s);
   else if (tab === 'log') renderLog(v, E);
+  else if (tab === 'bal') renderBal(v, E);
   else renderPlan(v);
 }
 function go(tab) { UI.tab = tab; saveUI(); PD = null; render(); window.scrollTo(0, 0); }
@@ -280,7 +288,7 @@ function planActivate(btn, isEdit) {
   api('plan_save', { create: !isEdit, name: c.name, capital: PD.capital, riskPct: PD.riskPct, maxOps: PD.maxOps, maxLossPct: PD.maxLossPct, note: c.note, rules: c.rules }).then(function (res) {
     btn.disabled = false;
     if (!res.ok) { var x = $('fx-m-err'); x.innerHTML = (res.errors || []).map(esc).join('<br>'); x.hidden = false; return; }
-    PD = null; C = null; NEWACC = false; closeModal(); UI.tab = isEdit ? 'plan' : 'panel'; UI.filter = 'all'; saveUI(); render(); window.scrollTo(0, 0);
+    PD = null; C = null; NEWACC = false; if (!isEdit) BAL = null; closeModal(); UI.tab = isEdit ? 'plan' : 'panel'; UI.filter = 'all'; saveUI(); render(); window.scrollTo(0, 0);
     toast(isEdit ? 'Plan actualizado' : 'Bitácora «' + accName() + '» creada', isEdit ? 'Versión ' + S.plans.length + ' guardada.' : 'Registrá cada operación apenas la cierres.');
   });
 }
@@ -300,7 +308,7 @@ function openAccounts() {
     '<div class="fx-mbtns"><button type="button" class="fx-btn ghost sm" data-act="mclose">Cerrar</button><button type="button" class="fx-btn sm" data-act="acc-new"><i class="fa-solid fa-plus"></i>Nueva bitácora</button></div>');
 }
 function accById(id) { for (var i = 0; i < S.accounts.length; i++) if (S.accounts[i].id === id) return S.accounts[i]; return null; }
-function afterSwitch() { PD = null; C = null; NEWACC = false; UI.filter = 'all'; if (UI.tab !== 'plan' && UI.tab !== 'log') UI.tab = 'panel'; saveUI(); render(); window.scrollTo(0, 0); }
+function afterSwitch() { PD = null; C = null; NEWACC = false; BAL = null; UI.filter = 'all'; if (UI.tab !== 'plan' && UI.tab !== 'log' && UI.tab !== 'bal') UI.tab = 'panel'; saveUI(); render(); window.scrollTo(0, 0); }
 function switchAccount(id) {
   if (id === S.account) { closeModal(); return; }
   api('account_select', { id: id }).then(function (res) {
@@ -377,13 +385,6 @@ function renderPanel(v, E, s) {
   var fb = BOOT.feedback;
   if (fb) h += '<a class="fx-fb" href="' + esc(fb.url) + '"><span class="fx-fb-i"><i class="fa-regular fa-comments"></i></span><span class="fx-fb-b"><span class="fx-k gd">Nuevo feedback' + (fb.n > 1 ? ' · ' + fb.n + ' sin leer' : '') + ' · ' + esc(fb.author) + ' · ' + fdt(fb.at) + '</span><span class="fx-fb-m">' + esc(fb.msg) + '</span></span><span class="fx-link">Ver</span></a>';
   h += nextRiskHTML(E);
-  // últimos 7 días
-  h += '<div class="fx-days">';
-  for (var i = 6; i >= 0; i--) {
-    var k = addDays(todayKey(), -i), d = E.days[k], isT = i === 0;
-    h += '<div class="fx-day' + (isT ? ' on' : '') + '"><span>' + (isT ? 'Hoy' : wday(k)) + ' · ' + fdate(k) + '</span><b class="' + (d ? cls(d.pnl) : '') + '">' + (d ? usdS(d.pnl) : '—') + '</b><small>' + (d ? d.n + ' ' + pl(d.n, 'op.', 'ops') + ' · ' + nf(d.vol, 0) + ' vol' : 'Sin operaciones') + '</small></div>';
-  }
-  h += '</div>';
   var ret = E.initial ? s.pnl / E.initial * 100 : 0, cmpC = s.cmp == null ? '' : s.cmp >= 80 ? 'gd' : s.cmp >= 60 ? 'wr' : 'dn';
   h += '<div class="fx-kpis">' +
     kpi('Capital inicial', U(usd(E.initial)), 'Base del plan') +
@@ -491,6 +492,102 @@ function renderLog(v, E) {
   v.innerHTML = bgWrap(h);
 }
 
+/* ── balance: resultados por día, mes y año ── */
+var MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+var BVIEWS = [['d', 'Días'], ['m', 'Meses'], ['y', 'Años']];
+var BAL = null;   // vista abierta: v = d | m | y, y = año, m = mes (0-11), day = día elegido (AAAA-MM-DD)
+function newBAL() { var d = new Date(); return { v: 'd', y: d.getFullYear(), m: d.getMonth(), day: null }; }
+function ymKey(y, m) { return y + '-' + pad(m + 1); }
+// Primer y último mes navegables: de la primera operación hasta hoy
+function balRange(E) {
+  var ks = Object.keys(E.days).sort(), now = todayKey().slice(0, 7), a = ks[0].slice(0, 7), b = ks[ks.length - 1].slice(0, 7);
+  return { from: a < now ? a : now, to: b > now ? b : now };
+}
+// Resumen de un período ('2026', '2026-12', '2026-12-28' o '' = todo). Rendimiento sobre el capital al empezar el período.
+function periodStats(E, prefix) {
+  var r = { n: 0, pnl: 0, cap0: 0, ret: null, days: 0, g: 0, l: 0, best: null, worst: null };
+  E.list.forEach(function (e) { if (e.date.indexOf(prefix) !== 0) return; if (!r.n) r.cap0 = e.capBefore; r.n++; r.pnl += e.t.pnl; });
+  r.pnl = r2(r.pnl);
+  if (r.n && r.cap0 > 0) r.ret = r.pnl / r.cap0 * 100;
+  Object.keys(E.days).sort().forEach(function (k) {
+    if (k.indexOf(prefix) !== 0) return;
+    var p = E.days[k].pnl; r.days++;
+    if (p > 0.004) r.g++; else if (p < -0.004) r.l++;
+    if (!r.best || p > r.best.pnl) r.best = { k: k, pnl: p };
+    if (!r.worst || p < r.worst.pnl) r.worst = { k: k, pnl: p };
+  });
+  return r;
+}
+// Cifra corta para las celdas del calendario en el celular: +1,2k · +85 · −3,5
+function usdShort(n) {
+  var a = Math.abs(n), s = n > 0.004 ? '+' : n < -0.004 ? '−' : '';
+  if (a >= 999.5) return s + nf(a / 1000, a < 99950 ? 1 : 0) + 'k';
+  return s + nf(a, a > 0.004 && a < 9.95 ? 1 : 0);
+}
+function balBg(p) { return p > 0.004 ? ' u' : p < -0.004 ? ' d' : ' z'; }
+function balMove(k) {
+  if (BAL.v === 'm') BAL.y += k;
+  else { var d = new Date(BAL.y, BAL.m + k, 1); BAL.y = d.getFullYear(); BAL.m = d.getMonth(); }
+  BAL.day = null; render();
+}
+function balOpen(v, y, m) {
+  var from = balRange(evaluate());
+  BAL.v = v; if (y != null) BAL.y = y; if (m != null) BAL.m = m; BAL.day = null;
+  // Al pasar de Meses a Días el mes puede quedar fuera del rango navegable
+  if (v === 'd') { var k = ymKey(BAL.y, BAL.m), lim = k < from.from ? from.from : k > from.to ? from.to : k; BAL.y = +lim.slice(0, 4); BAL.m = +lim.slice(5, 7) - 1; }
+  render();
+}
+function balBox(E, prefix, lab, attrs, off) {
+  var r = periodStats(E, prefix);
+  return '<button type="button" class="fx-bb' + (r.n ? balBg(r.pnl) : '') + '" ' + attrs + (off ? ' disabled' : '') + '><span>' + lab + '</span><b class="' + cls(r.pnl) + '">' + (r.n ? usdS(r.pnl) : '—') + '</b>' +
+    '<small>' + (r.n ? (r.ret == null ? '' : pcS(r.ret, 2) + ' · ') + r.n + ' ' + pl(r.n, 'operación', 'operaciones') : 'Sin operaciones') + '</small></button>';
+}
+function balDaysHTML(E) {
+  var ym = ymKey(BAL.y, BAL.m), tk = todayKey(), blanks = (new Date(BAL.y, BAL.m, 1).getDay() + 6) % 7, total = new Date(BAL.y, BAL.m + 1, 0).getDate();
+  var h = '<div class="fx-cal">' + ['lun', 'mar', 'mié', 'jue', 'vie', 'sáb', 'dom'].map(function (d) { return '<span class="fx-cal-h">' + d + '</span>'; }).join('');
+  for (var i = 0; i < blanks; i++) h += '<span></span>';
+  for (i = 1; i <= total; i++) {
+    var k = ym + '-' + pad(i), d = E.days[k], c = 'fx-cd' + (k === tk ? ' today' : '') + (k === BAL.day ? ' on' : '');
+    h += d ? '<button type="button" class="' + c + balBg(d.pnl) + '" data-act="bal-day" data-v="' + k + '" aria-pressed="' + (k === BAL.day) + '" aria-label="' + fdate(k) + ': ' + usdS(d.pnl) + ' USDT en ' + d.n + ' ' + pl(d.n, 'operación', 'operaciones') + '"><span>' + i + '</span><b class="' + cls(d.pnl) + '"><i class="full">' + usdS(d.pnl) + '</i><i class="short">' + usdShort(d.pnl) + '</i></b><small>' + d.n + ' ' + pl(d.n, 'op.', 'ops') + '</small></button>'
+      : '<span class="' + c + '"><span>' + i + '</span></span>';
+  }
+  h += '</div>';
+  if (BAL.day && E.days[BAL.day]) {
+    var L = E.list.filter(function (e) { return e.date === BAL.day; });
+    return h + '<div class="fx-sech" id="fx-bal-day"><h2>' + wday(BAL.day) + ' ' + fdate(BAL.day) + ' · <span class="' + cls(E.days[BAL.day].pnl) + '">' + usdS(E.days[BAL.day].pnl) + ' USDT</span></h2></div><div class="fx-list">' + L.map(rowHTML).join('') + '</div>';
+  }
+  return h + '<p class="fx-disc">Tocá un día con operaciones para verlas.</p>';
+}
+function renderBal(v, E) {
+  if (!BAL) BAL = newBAL();
+  var h = head('Balance · ' + esc(accName()), 'Tu <span class="gt">balance</span>', 'Cómo te fue cada día, cada mes y cada año en esta bitácora.', BTN_NEW);
+  if (!E.list.length) { v.innerHTML = bgWrap(h + emptyOps()); return; }
+  var rg = balRange(E), ym = ymKey(BAL.y, BAL.m), y0 = +rg.from.slice(0, 4), y1 = +rg.to.slice(0, 4);
+  var prefix = BAL.v === 'd' ? ym : BAL.v === 'm' ? String(BAL.y) : '', r = periodStats(E, prefix);
+  var title = BAL.v === 'd' ? MESES[BAL.m] + ' ' + BAL.y : BAL.v === 'm' ? BAL.y : 'Todo el historial';
+  var prev = BAL.v === 'd' ? ym > rg.from : BAL.y > y0, next = BAL.v === 'd' ? ym < rg.to : BAL.y < y1;
+  function arrow(k, on, ico, lab) { return '<button type="button" class="fx-x" data-act="bal-move" data-v="' + k + '" aria-label="' + lab + '"' + (on ? '' : ' disabled') + '><i class="fa-solid ' + ico + '"></i></button>'; }
+  function when(x) { return wday(x.k) + ' ' + fdate(x.k) + (BAL.v === 'y' ? ' ' + x.k.slice(0, 4) : ''); }
+  h += '<div class="fx-bal-t"><div class="fx-chips">' + BVIEWS.map(function (x) { return '<button type="button" class="fx-chip' + (BAL.v === x[0] ? ' on' : '') + '" data-act="bal-view" data-v="' + x[0] + '" aria-pressed="' + (BAL.v === x[0]) + '">' + x[1] + '</button>'; }).join('') + '</div>' +
+    '<div class="fx-bal-n">' + (BAL.v === 'y' ? '' : arrow(-1, prev, 'fa-chevron-left', 'Período anterior')) + '<b aria-live="polite">' + title + '</b>' + (BAL.v === 'y' ? '' : arrow(1, next, 'fa-chevron-right', 'Período siguiente')) + '</div></div>';
+  h += '<div class="fx-kpis">' +
+    kpi('P&amp;L del período', U('<span class="' + cls(r.pnl) + '">' + usdS(r.pnl) + '</span>'), r.n + ' ' + pl(r.n, 'operación', 'operaciones'), 'g') +
+    kpi('Rendimiento', r.ret == null ? '—' : '<span class="' + cls(r.ret) + '">' + pcS(r.ret, 2) + '</span>', r.n ? 'Sobre ' + usd(r.cap0) + ' USDT al empezar' : 'Sin operaciones') +
+    kpi('Días ganados', r.days ? r.g + ' <small>de ' + r.days + '</small>' : '—', r.days ? r.l + ' ' + pl(r.l, 'perdido', 'perdidos') : 'Sin operaciones') +
+    kpi('Mejor día', r.best ? '<span class="' + cls(r.best.pnl) + '">' + usdS(r.best.pnl) + '</span>' : '—', r.best ? when(r.best) : 'Sin operaciones') +
+    kpi('Peor día', r.worst ? '<span class="' + cls(r.worst.pnl) + '">' + usdS(r.worst.pnl) + '</span>' : '—', r.worst ? when(r.worst) : 'Sin operaciones') + '</div>';
+  h += '<div class="fx-card fx-balc" style="margin-top:1.25rem">';
+  if (BAL.v === 'd') h += balDaysHTML(E);
+  else if (BAL.v === 'm') {
+    h += '<div class="fx-bbs">' + MESES.map(function (n, i) { var k = ymKey(BAL.y, i); return balBox(E, k, n, 'data-act="bal-month" data-v="' + i + '"', k < rg.from || k > rg.to); }).join('') + '</div><p class="fx-disc">Tocá un mes para ver sus días.</p>';
+  } else {
+    h += '<div class="fx-bbs">';
+    for (var y = y1; y >= y0; y--) h += balBox(E, String(y), y, 'data-act="bal-year" data-v="' + y + '"');
+    h += '</div><p class="fx-disc">Tocá un año para ver sus meses.</p>';
+  }
+  v.innerHTML = bgWrap(h + '</div>');
+}
+
 /* ── mi plan ── */
 function renderPlan(v) {
   var p = plan();
@@ -565,7 +662,7 @@ function drawForm() {
     '<div class="fx-f2">' + fld('Fecha y hora', tin('dt', 'type="datetime-local"'), 'tf-dt') + fld('Activo operado', tin('asset', 'list="fx-assets" maxlength="20"'), 'tf-asset') + '</div>' +
     '<datalist id="fx-assets">' + CFG.activos.map(function (a) { return '<option value="' + a + '">'; }).join('') + '</datalist>' +
     fld('Dirección', segT('side', [['LONG', 'Long', 'u'], ['SHORT', 'Short', 'd']])) +
-    '<div class="fx-f2">' + fld('Precio de entrada ' + OPC, tin('entry', 'inputmode="decimal" placeholder="Opcional"', 'USDT'), 'tf-entry') +
+    '<div class="fx-f2">' + fld('Precio de entrada ' + OPC, tin('entry', 'inputmode="decimal" placeholder="Opcional"', 'USDT'), 'tf-entry', '<span id="fx-enh"></span>') +
     fld('Stop loss ' + OPC, tin('sl', 'inputmode="decimal" placeholder="Opcional"', 'USDT'), 'tf-sl', '<span id="fx-slh"></span>') + '</div></div>';
   h += '<div class="fx-dsec"><h4><i>2</i>Tamaño y volumen</h4>' +
     '<div class="fx-f3">' + fld('Capital de referencia', tin('capRef', 'disabled', 'USDT'), 'tf-capRef', D.id ? 'Tu capital al registrarla.' : 'Tu capital actual.') + fld('Margen utilizado', tin('margin', 'inputmode="decimal"', 'USDT'), 'tf-margin') + fld('Apalancamiento', tin('lev', 'inputmode="decimal"', 'x'), 'tf-lev') + '</div>' +
@@ -584,11 +681,9 @@ function drawForm() {
 /* ── cargar desde imagen (lectura con IA; solo completa el formulario, no guarda) ── */
 function dec(n) { return String(n).replace('.', ','); }
 // Precio con coma decimal, sin notación científica (precios chicos tipo 0,00001234).
-// "2,345" se leería como 2345 (miles): en ese caso se agrega un 0 → "2,3450".
 function decP(n) {
   if (n == null || n === '' || !isFinite(n)) return '';
-  var s = Number(n).toFixed(8).replace(/\.?0+$/, '').replace('.', ',');
-  return /^[1-9]\d{0,2},\d{3}$/.test(s) ? s + '0' : s;
+  return Number(n).toFixed(8).replace(/\.?0+$/, '').replace('.', ',');
 }
 function imgSecHTML() {
   var h = '<div class="fx-dsec fx-imgsec"><input type="file" id="fx-file" accept="image/png,image/jpeg,image/webp,image/gif" hidden/>';
@@ -677,14 +772,16 @@ function liveForm() {
     '<small>Se calcula solo: margen × apalancamiento.</small>';
   var pv = planAt(t.ts), ref = t.capRef > 0 ? t.capRef : 0, max = ref * pv.riskPct / 100, rh = $('fx-riskh');
   // Stop loss: distancia a la entrada y riesgo que implica (volumen nocional × distancia)
-  var en = num(D.entry), sl = num(D.sl), slh = $('fx-slh'), slRisk = 0, slTxt = '';
+  var en = numP(D.entry), sl = numP(D.sl), slh = $('fx-slh'), slRisk = 0, slTxt = '';
   if (en > 0 && sl > 0) {
     var wrong = (D.side === 'LONG' && sl >= en) || (D.side === 'SHORT' && sl <= en);
     var dist = Math.abs(en - sl) / en * 100;
     slTxt = wrong ? '<span class="dn">En un ' + (D.side === 'LONG' ? 'Long el stop va por debajo' : 'Short el stop va por encima') + ' de la entrada.</span>' : 'A <b>' + pc(dist, 2) + '</b> de la entrada';
     if (!wrong && vol > 0) { slRisk = r2(vol * dist / 100); slTxt += ' · arriesga <b>' + nf(slRisk, 2) + ' USDT</b>'; }
   }
-  if (slh) slh.innerHTML = slTxt;
+  var enh = $('fx-enh'), slN = priceHint(D.sl);
+  if (enh) enh.innerHTML = priceHint(D.entry);
+  if (slh) slh.innerHTML = slTxt + (slN ? (slTxt ? '<br>' : '') + slN : '');
   if (rh) rh.innerHTML = (ref ? (t.riskUsd > 0 ? '<b>' + pc(t.riskUsd / ref * 100, 2) + '</b> del capital · ' : '') + 'máximo del plan: <b>' + nf(max, 2) + ' USDT</b> (' + pc(pv.riskPct, 2) + ')' : 'Escribí tu capital de referencia.') +
     (slRisk > 0 && Math.abs(slRisk - t.riskUsd) > 0.004 ? '<br>Según tu stop: <b>' + nf(slRisk, 2) + ' USDT</b> · <button type="button" class="fx-link" data-act="use-slrisk" data-v="' + slRisk + '">usar este valor</button>' : '');
   var al = [];
@@ -709,7 +806,7 @@ function tradeErrors(t) {
   if (!(mg > 0)) e.push('El margen utilizado debe ser mayor que 0.');
   else if (cr > 0 && mg > cr) e.push('El margen no puede superar tu capital de referencia.');
   if (!(lv >= 1 && lv <= 200)) e.push('El apalancamiento debe estar entre 1x y 200x.');
-  var en = String(D.entry || '').trim() === '' ? null : num(D.entry), sl = String(D.sl || '').trim() === '' ? null : num(D.sl);
+  var en = String(D.entry || '').trim() === '' ? null : numP(D.entry), sl = String(D.sl || '').trim() === '' ? null : numP(D.sl);
   if (en !== null && !(en > 0)) e.push('El precio de entrada debe ser un número mayor que 0 (o dejalo vacío).');
   if (sl !== null && !(sl > 0)) e.push('El stop loss debe ser un número mayor que 0 (o dejalo vacío).');
   if (en > 0 && sl > 0 && D.side === 'LONG' && sl >= en) e.push('En un Long el stop loss tiene que estar por debajo del precio de entrada.');
@@ -769,13 +866,13 @@ function drawCalc() {
   var b = calcBase();
   $('fx-cb').innerHTML = '<div class="fx-dsec"><div class="fx-calc"><span>Capital actual: <b>' + usd(b.cap) + ' USDT</b></span><span>Riesgo para este trade: <b>' + nf(b.maxRisk, 2) + ' USDT</b>' + (b.adj ? ' (ajustado por las reglas de hoy)' : ' (' + pc(b.pct, 2) + ')') + '</span><small>Tomado de tu plan v' + S.plans.length + '.</small></div>' +
     (b.stop ? '<div class="fx-alert" style="margin-top:10px"><b>!</b><span>' + esc(b.stop) + ' Según tu plan, hoy no deberías operar más.</span></div>' : '') + '</div>' +
-    '<div class="fx-dsec"><h4><i>1</i>Tu entrada</h4><div class="fx-f2">' + cin('entry', 'Precio de entrada') + cin('sl', 'Stop loss') + '</div>' +
+    '<div class="fx-dsec"><h4><i>1</i>Tu entrada</h4><div class="fx-f2">' + cin('entry', 'Precio de entrada', '<span id="cf-entry-h"></span>') + cin('sl', 'Stop loss', '<span id="cf-sl-h"></span>') + '</div>' +
     cin('margin', 'Margen a usar', 'Lo que vas a poner de tu cuenta en la posición. Por defecto, tu riesgo máximo.') + '</div>' +
     '<div class="fx-dsec"><h4><i>2</i>Resultado</h4><div id="fx-cres" class="fx-cres" aria-live="polite"></div></div>';
   calcLive();
 }
 function calcRead() {
-  var b = calcBase(), en = num(C.entry), sl = num(C.sl), mg = num(C.margin), r = { b: b, errs: [], warns: [] };
+  var b = calcBase(), en = numP(C.entry), sl = numP(C.sl), mg = num(C.margin), r = { b: b, errs: [], warns: [] };
   if (!(b.maxRisk > 0)) { r.errs.push('Tu capital actual es 0 o negativo: no hay riesgo disponible.'); return r; }
   if (!(en > 0) || !(sl > 0)) return r;   // todavía sin datos
   if (en === sl) { r.errs.push('El stop loss no puede ser igual al precio de entrada.'); return r; }
@@ -802,6 +899,7 @@ function calcRead() {
 function calcLive() {
   var box = $('fx-cres'); if (!box || !C) return;
   var r = calcRead(), h = '', f = $('fx-cf');
+  $('cf-entry-h').innerHTML = priceHint(C.entry); $('cf-sl-h').innerHTML = priceHint(C.sl);
   if (r.errs.length) h = r.errs.map(function (x) { return '<div class="fx-alert"><b>!</b><span>' + esc(x) + '</span></div>'; }).join('');
   else if (!r.side) h = '<div class="fx-cempty">Escribí el precio de entrada y el stop loss para calcular la palanca.</div>';
   else {
@@ -855,6 +953,13 @@ root.addEventListener('click', function (ev) {
     case 'tab': go(v); break;
     case 'filter': UI.filter = v; saveUI(); render(); break;
     case 'filter-go': UI.filter = v; go('log'); break;
+    case 'bal-view': balOpen(v); break;
+    case 'bal-move': balMove(+v); break;
+    case 'bal-year': balOpen('m', +v); break;
+    case 'bal-month': balOpen('d', null, +v); break;
+    case 'bal-day':
+      BAL.day = BAL.day === v ? null : v; render();
+      var bd = $('fx-bal-day'); if (bd) bd.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); break;
     case 'new': openTrade(null); break;
     case 'edit': openTrade(+b.getAttribute('data-id')); break;
     case 'close': closeTrade(); break;

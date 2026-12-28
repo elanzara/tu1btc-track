@@ -43,6 +43,19 @@ function parse_amount(mixed $v): float
     return $neg ? -(float) $t : (float) $t;
 }
 
+/**
+ * Precio de un activo: un solo punto o coma siempre es el decimal ("2.345" y "2,345" = 2,345),
+ * porque en los precios los tres decimales son habituales. El resto se lee como parse_amount().
+ */
+function parse_price(mixed $v): float
+{
+    $t = preg_replace('/usdt|usd|[\s$%x]/i', '', (string) $v);
+    if (preg_match('/^\d+[.,]\d+$/', (string) $t)) {
+        return (float) str_replace(',', '.', (string) $t);
+    }
+    return parse_amount($v);
+}
+
 /* ── bitácoras (cada una con su plan, capital y operaciones) ── */
 
 const FUTURES_MAX_ACCOUNTS = 20;
@@ -297,8 +310,8 @@ function futures_trade_save(int $userId, int $accountId, array $in): array
     $lev    = parse_amount($in['lev'] ?? '');
     $entryIn = trim((string) ($in['entry'] ?? ''));
     $slIn    = trim((string) ($in['sl'] ?? ''));
-    $entry  = $entryIn === '' ? null : parse_amount($entryIn);   // opcionales
-    $sl     = $slIn === '' ? null : parse_amount($slIn);
+    $entry  = $entryIn === '' ? null : parse_price($entryIn);   // opcionales
+    $sl     = $slIn === '' ? null : parse_price($slIn);
     $pnlAbs = parse_amount($in['pnl'] ?? '');
     $risk   = parse_amount($in['risk'] ?? '');
     $plan   = $in['plan'] ?? null;
