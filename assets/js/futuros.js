@@ -420,10 +420,6 @@ function renderPanel(v, E, s) {
     '<p class="fx-sm">' + (s.n ? s.inPlan + ' de ' + s.n + ' operaciones dentro del plan. Cumplimiento alto: 80% o más.' : 'Se calcula con tu primera operación.') + '</p>' +
     (s.errList.length ? '<ul class="fx-errl">' + s.errList.slice(0, 3).map(function (x) { return '<li><div><span>' + esc(x.label) + '</span><b>×' + x.n + '</b></div><i style="width:' + Math.max(10, x.n / s.errList[0].n * 100) + '%"></i></li>'; }).join('') + '</ul>' : (s.n ? '<p class="fx-sm" style="color:var(--up)">Sin infracciones. Plan intacto.</p>' : '')) + '</div>' +
     assetsCardHTML(E.list) + '</div>' + setupsCardHTML(E.list) + sidesCardHTML(E.list);
-  // recientes
-  var rec = byLoad(E.list).slice(0, 5);
-  h += '<div class="fx-sech"><h2>Últimas operaciones</h2><button type="button" class="fx-link" data-act="tab" data-v="log">Ver bitácora completa</button></div>' +
-    (rec.length ? '<div class="fx-list">' + rec.map(rowHTML).join('') + '</div>' : emptyOps());
   v.innerHTML = bgWrap(h);
   drawCap($('fx-ch-cap'), E);
 }
@@ -499,8 +495,6 @@ function rrHTML(e) {
 }
 // Bitácora: por fecha de la operación, la más nueva arriba (evaluate() ya las deja de la más vieja a la más nueva)
 function byDate(L) { return L.slice().reverse(); }
-// Últimas operaciones del Panel: la última cargada arriba (por fecha de carga, no por fecha del trade)
-function byLoad(L) { return L.slice().sort(function (a, b) { return b.t.created - a.t.created || b.t.id - a.t.id; }); }
 function rowHTML(e) {
   var t = e.t, er = errorsOf(e);
   return '<button type="button" class="fx-row' + (e.inPlan ? '' : ' out') + '" data-act="edit" data-id="' + t.id + '" aria-label="Operación ' + e.num + '. Tocar para ver o editar.">' +
