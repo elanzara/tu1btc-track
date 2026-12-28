@@ -327,7 +327,12 @@ html.dark #fx input[type=datetime-local]{color-scheme:dark}
 #fx .fx-nr.stop .fx-nr-v{font-size:30px;color:var(--dn)}
 #fx .fx-nr p{font-size:14px;color:var(--tx3);line-height:1.5;max-width:640px}
 #fx .fx-nr-a{display:flex;gap:10px;flex-wrap:wrap}
-@media(max-width:768px){#fx .fx-nr{padding:1.1rem}#fx .fx-nr-v{font-size:36px}#fx .fx-nr-a{width:100%}#fx .fx-nr-a .fx-btn{flex:1}}
+#fx .fx-nr-d{flex:1 1 100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) auto;gap:18px 28px;align-items:center;border-top:1px solid var(--line);padding-top:1rem}
+#fx .fx-nr-d span{display:block;font-size:13px;color:var(--tx3)}
+#fx .fx-nr-d b{display:block;font-size:20px;font-weight:700;margin:2px 0 8px;font-variant-numeric:tabular-nums}
+#fx .fx-nr-d b em{font-style:normal;font-size:13px;font-weight:500;color:var(--tx3)}
+#fx .fx-nr-d small{display:block;font-size:12px;color:var(--tx3);margin-top:6px}
+@media(max-width:768px){#fx .fx-nr-d{grid-template-columns:minmax(0,1fr)}#fx .fx-nr.stop .fx-nr-v{font-size:24px}#fx .fx-nr{padding:1.1rem}#fx .fx-nr:not(.stop) .fx-nr-v{font-size:36px}#fx .fx-nr-a{width:100%}#fx .fx-nr-a .fx-btn{flex:1}}
 /* calculadora de palanca */
 #fx .fx-cres{display:flex;flex-direction:column;gap:12px}
 #fx .fx-chero{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}

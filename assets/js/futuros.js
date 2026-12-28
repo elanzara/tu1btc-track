@@ -351,32 +351,37 @@ function riskState(E) {
   var st = d.n >= p.maxOps || (lim > 0 && lossUsed >= lim - 0.005) ? 'd' : d.n === p.maxOps - 1 || (lim > 0 && lossUsed >= lim * 0.7) ? 'w' : 'ok';
   return { p: p, d: d, lim: lim, lossUsed: lossUsed, st: st, txt: st === 'd' ? 'Límite diario alcanzado: no operes más hoy' : st === 'w' ? 'Cerca de tu límite diario' : 'Dentro de tus límites' };
 }
-/* Riesgo para el próximo trade: % del plan sobre el capital actual, ajustado por las reglas automáticas
-   (no subir el riesgo tras una pérdida, lo que queda de pérdida diaria, límite de operaciones del día). */
+/* Riesgo para el próximo trade: % del plan sobre el capital actual, sin pasar lo que queda de la pérdida máxima
+   del día (límites de Mi plan, valen siempre) ni subir el riesgo tras una pérdida (si esa regla está en el plan).
+   La pérdida usada es el resultado neto del día: si después de perder ganás, recuperás margen. */
 function nextRisk(E) {
   E = E || evaluate();
-  var p = plan(), rs = riskState(E), base = r2(E.capital * p.riskPct / 100), amt = base, why = [], stop = '';
+  var p = plan(), rs = riskState(E), base = r2(E.capital * p.riskPct / 100), amt = base, why = '', stop = '';
   var last = E.list.length ? E.list[E.list.length - 1].t : null;
   if (autoRule(p, 'riskup') && last && last.result === 'LOSS' && last.riskUsd > 0 && last.riskUsd < amt) {
-    amt = last.riskUsd; why.push('Tu última operación fue pérdida con ' + nf(last.riskUsd, 2) + ' USDT de riesgo: tu plan dice no subirlo.');
+    amt = last.riskUsd; why = 'Tu última operación fue pérdida con ' + nf(last.riskUsd, 2) + ' USDT de riesgo: tu plan dice no subirlo.';
   }
-  if (autoRule(p, 'dayloss') && rs.lim > 0) {
-    var left = r2(rs.lim - rs.lossUsed);
-    if (left <= 0.004) stop = 'Llegaste a tu pérdida máxima del día (' + nf(rs.lim, 2) + ' USDT).';
-    else if (left < amt) { amt = left; why.push('Te quedan ' + nf(left, 2) + ' USDT de pérdida máxima para hoy.'); }
-  }
-  if (autoRule(p, 'maxops') && rs.d.n >= p.maxOps) stop = 'Ya hiciste ' + rs.d.n + ' de ' + p.maxOps + ' operaciones permitidas hoy.';
+  var tomorrow = amt, left = r2(Math.max(0, rs.lim - rs.lossUsed)), opsLeft = Math.max(0, p.maxOps - rs.d.n);
+  if (left < amt) { amt = left; why = 'Es lo que te queda de tu pérdida máxima de hoy.'; }
   if (!(base > 0)) stop = 'Tu capital actual es 0 o negativo.';
-  return { amt: r2(Math.max(0, amt)), base: base, pct: p.riskPct, cap: E.capital, why: why, stop: stop };
+  else if (left <= 0.004) stop = 'Llegaste a tu pérdida máxima del día (' + nf(rs.lim, 2) + ' USDT).';
+  else if (!opsLeft) stop = 'Ya hiciste ' + rs.d.n + ' de ' + p.maxOps + ' ' + pl(p.maxOps, 'operación permitida', 'operaciones permitidas') + ' por día.';
+  return { amt: r2(Math.max(0, amt)), base: base, pct: p.riskPct, cap: E.capital, why: why, stop: stop, tomorrow: tomorrow, left: left, lim: rs.lim, used: rs.lossUsed, ops: rs.d.n, maxOps: p.maxOps, opsLeft: opsLeft };
 }
 function nextRiskHTML(E) {
   var n = nextRisk(E), cut = !n.stop && n.amt < n.base - 0.004;
+  function day(lab, val, sub, frac) { return '<div><span>' + lab + '</span><b>' + val + '</b><div class="fx-bar ' + (frac >= 1 ? 'd' : frac >= 0.7 ? 'w' : '') + '"><i style="width:' + Math.round(Math.max(0, Math.min(1, frac)) * 100) + '%"></i></div><small>' + sub + '</small></div>'; }
   return '<div class="fx-nr' + (n.stop ? ' stop' : cut ? ' cut' : '') + '">' +
     '<div class="fx-nr-m"><span class="fx-k gd">Riesgo para tu próximo trade</span>' +
-      (n.stop ? '<b class="fx-nr-v">No operes más hoy</b><p>' + esc(n.stop) + ' Mañana vuelve a ser ' + nf(n.base, 2) + ' USDT.</p>'
+      (n.stop ? (n.base > 0 ? '<b class="fx-nr-v">Hoy no podés operar más, alcanzaste el límite diario</b><p>' + esc(n.stop) + ' Mañana podés volver a operar con ' + nf(n.tomorrow, 2) + ' USDT de riesgo.</p>'
+          : '<b class="fx-nr-v">No podés operar</b><p>' + esc(n.stop) + '</p>')
         : '<b class="fx-nr-v">' + nf(n.amt, 2) + ' <small>USDT</small></b>' +
-          '<p>' + (cut ? 'Normalmente ' + nf(n.base, 2) + ' USDT (' + pc(n.pct, 2) + ' de tu capital), ajustado: ' + esc(n.why.join(' ')) : pc(n.pct, 2) + ' de tu capital actual (' + usd(n.cap) + ' USDT), según tu plan.') + '</p>') +
-    '</div><div class="fx-nr-a"><button type="button" class="fx-btn ghost sm" data-act="calc"><i class="fa-solid fa-calculator"></i>Calcular palanca</button>' + BTN_NEW.replace('fx-btn"', 'fx-btn sm"') + '</div></div>';
+          '<p>' + (cut ? esc(n.why) + ' Tu riesgo normal es ' + nf(n.base, 2) + ' USDT (' + pc(n.pct, 2) + ' de tu capital).' : pc(n.pct, 2) + ' de tu capital actual (' + usd(n.cap) + ' USDT), según tu plan.') + '</p>') +
+    '</div><div class="fx-nr-a"><button type="button" class="fx-btn ghost sm" data-act="calc"><i class="fa-solid fa-calculator"></i>Calcular palanca</button>' + BTN_NEW.replace('fx-btn"', 'fx-btn sm"') + '</div>' +
+    (n.base > 0 ? '<div class="fx-nr-d">' +
+      day('Hoy todavía podés arriesgar', nf(n.left, 2) + ' <em>de ' + nf(n.lim, 2) + ' USDT</em>', n.used > 0.004 ? 'Ya usaste ' + nf(n.used, 2) + ' USDT de tu límite diario' : 'Todavía no usaste tu límite diario', n.lim > 0 ? n.used / n.lim : 0) +
+      day('Operaciones que podés tomar máximo por día', n.maxOps, n.ops ? 'Hoy ya hiciste ' + n.ops + (n.opsLeft ? ', te ' + pl(n.opsLeft, 'queda ', 'quedan ') + n.opsLeft : ', no te quedan más') : 'Todavía no operaste hoy', n.ops / n.maxOps) +
+      '<button type="button" class="fx-link" data-act="tab" data-v="plan">Cambiar límites en Mi plan</button></div>' : '') + '</div>';
 }
 function renderPanel(v, E, s) {
   var p = plan(), rs = riskState(E), first = String(BOOT.nombre || '').split(' ')[0];
@@ -1035,6 +1040,13 @@ document.addEventListener('keydown', function (ev) {
   if (ev.key === 'Enter' && ev.target.id === 'fx-acc-in') { var ok = document.querySelector('[data-act="acc-ren-ok"]'); if (ok) ok.click(); return; }
   if (ev.key !== 'Escape') return;
   if (!$('fx-modal').hidden) closeModal(); else if (!$('fx-cdr').hidden) closeCalc(); else if (!$('fx-dr').hidden) closeTrade();
+});
+// Si la página quedó abierta de un día para otro, al volver se recalculan los límites de hoy
+var dayShown = todayKey();
+document.addEventListener('visibilitychange', function () {
+  if (document.hidden || dayShown === todayKey()) return;
+  dayShown = todayKey();
+  if (hasPlan() && !NEWACC && UI.tab !== 'plan') render();
 });
 var rt = null;
 window.addEventListener('resize', function () { clearTimeout(rt); rt = setTimeout(function () { if (hasPlan() && UI.tab === 'panel') { var E = evaluate(); drawCap($('fx-ch-cap'), E); } }, 150); });
