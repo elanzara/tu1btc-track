@@ -387,7 +387,8 @@ function nextRiskHTML(E) {
 }
 function renderPanel(v, E, s) {
   var p = plan(), rs = riskState(E), first = String(BOOT.nombre || '').split(' ')[0];
-  var h = head('Panel · ' + esc(accName()), 'Hola, <span class="gt">' + esc(first) + '</span>', 'Plan v' + S.plans.length + ' · riesgo máx. ' + pc(p.riskPct, 2) + ' por operación · ' + p.maxOps + ' operaciones por día · pérdida diaria máx. ' + pc(p.maxLossPct, 2));
+  var h = head('Panel · ' + esc(accName()), 'Hola, <span class="gt">' + esc(first) + '</span>', 'Plan v' + S.plans.length + ' · riesgo máx. ' + pc(p.riskPct, 2) + ' por operación · ' + p.maxOps + ' operaciones por día · pérdida diaria máx. ' + pc(p.maxLossPct, 2),
+    s.n ? '<button type="button" class="fx-btn ghost sm" data-act="share"><i class="fa-solid fa-share-nodes"></i>Compartir track record</button>' : '');
   var fb = BOOT.feedback;
   if (fb) h += '<a class="fx-fb" href="' + esc(fb.url) + '"><span class="fx-fb-i"><i class="fa-regular fa-comments"></i></span><span class="fx-fb-b"><span class="fx-k gd">Nuevo feedback' + (fb.n > 1 ? ' · ' + fb.n + ' sin leer' : '') + ' · ' + esc(fb.author) + ' · ' + fdt(fb.at) + '</span><span class="fx-fb-m">' + esc(fb.msg) + '</span></span><span class="fx-link">Ver</span></a>';
   h += nextRiskHTML(E);
@@ -497,14 +498,15 @@ function rrHTML(e) {
 function byDate(L) { return L.slice().reverse(); }
 function rowHTML(e) {
   var t = e.t, er = errorsOf(e);
-  return '<button type="button" class="fx-row' + (e.inPlan ? '' : ' out') + '" data-act="edit" data-id="' + t.id + '" aria-label="Operación ' + e.num + '. Tocar para ver o editar.">' +
+  return '<div class="fx-rw"><button type="button" class="fx-row' + (e.inPlan ? '' : ' out') + '" data-act="edit" data-id="' + t.id + '" aria-label="Operación ' + e.num + '. Tocar para ver o editar.">' +
     '<span class="fx-c-n"><b>#' + pad(e.num) + '</b><small>' + fdt(t.ts) + '</small></span>' +
     '<span class="fx-c-a"><b><em class="fx-side ' + (t.side === 'LONG' ? 'L' : 'S') + '">' + t.side + '</em>' + esc(t.asset) + '</b><small>' + nf(t.margin, 2) + ' × ' + nf(t.lev, t.lev % 1 ? 1 : 0) + 'x' + (setupNames(t).length ? ' · <em class="fx-setup">' + esc(setupNames(t).join(' + ')) + '</em>' : '') + (t.charts && t.charts.length ? ' <span class="fx-has-img" title="' + t.charts.length + ' ' + pl(t.charts.length, 'imagen', 'imágenes') + ' del gráfico"><i class="fa-solid fa-image"></i>' + (t.charts.length > 1 ? ' ' + t.charts.length : '') + '</span>' : '') + '</small></span>' +
     '<span class="fx-c-v"><b>' + nf(e.vol, 0) + ' USDT</b><small>volumen nocional</small></span>' +
     '<span class="fx-c-r"><b class="' + cls(t.pnl) + '">' + usdS(t.pnl) + '</b><small>' + RES[t.result] + rrHTML(e) + '</small></span>' +
     '<span class="fx-c-k">' + pc(e.riskPct, 2) + '<small>riesgo</small></span>' +
     '<span class="fx-c-p">' + (e.inPlan ? '<em class="fx-tag u">Dentro del plan</em>' : '<em class="fx-tag d" title="' + esc(er.join(' · ')) + '">' + esc(er[0] || 'Fuera del plan') + (er.length > 1 ? ' +' + (er.length - 1) : '') + '</em>') + '</span>' +
-    '<span class="fx-c-c"><i class="fa-solid fa-chevron-right"></i></span></button>';
+    '<span class="fx-c-c"><i class="fa-solid fa-chevron-right"></i></span></button>' +
+    '<button type="button" class="fx-x fx-rw-s" data-act="share" data-id="' + t.id + '" title="Compartir" aria-label="Compartir operación ' + e.num + '"><i class="fa-solid fa-share-nodes"></i></button></div>';
 }
 
 /* ── bitácora ── */
@@ -974,8 +976,104 @@ function calcUse() {
 
 /* ════════ ventanas · avisos ════════ */
 var CONF = null;
+/* ════════ compartir resultados (las tarjetas las dibuja futuros-compartir.js) ════════ */
+var SH = null;   // { id: operación o null = track record, blob, seq }
+var SHO = { theme: 'toro', story: false, prices: true, plan: true, amount: false, period: 'all', name: null };
+(function () {
+  try { var o = JSON.parse(localStorage.getItem('fx-share') || '{}'); ['theme', 'story', 'prices', 'plan', 'amount'].forEach(function (k) { if (typeof o[k] === typeof SHO[k]) SHO[k] = o[k]; }); if (o.who === BOOT.nombre && typeof o.name === 'string') SHO.name = o.name; } catch (e) {}
+  if (SHO.name == null) SHO.name = String(BOOT.nombre || '').split(' ')[0];
+  if (!window.FXShare || !FXShare.THEMES.some(function (t) { return t[0] === SHO.theme; })) SHO.theme = 'toro';
+})();
+function shareKeep() { try { localStorage.setItem('fx-share', JSON.stringify({ theme: SHO.theme, story: SHO.story, prices: SHO.prices, plan: SHO.plan, amount: SHO.amount, name: SHO.name, who: BOOT.nombre })); } catch (e) {} }
+function shareR(x) { return nf(x, 2).replace(/,00$|(,\d)0$/, '$1'); }
+function sharePrice(n) { return Number(n).toLocaleString('es-AR', { maximumFractionDigits: 8 }); }
+function sharePeriods() { var t = todayKey(); return [['all', 'Todo', ''], ['year', 'Este año', t.slice(0, 4)], ['month', 'Este mes', t.slice(0, 7)]]; }
+function shareOp(e) {
+  var t = e.t, d = new Date(t.ts), roe = t.margin > 0 ? t.pnl / t.margin * 100 : e.capBefore > 0 ? t.pnl / e.capBefore * 100 : 0, r = e.maxRisk > 0 ? t.pnl / e.maxRisk : 0, c = [];
+  if (SHO.prices && t.entry > 0) c.push(['Entrada', sharePrice(t.entry)]);
+  if (SHO.prices && t.sl > 0) c.push(['Stop', sharePrice(t.sl)]);
+  if (SHO.plan) c.push(['Plan', e.inPlan ? 'Cumplido' : 'No cumplido']);
+  var o = { type: 'op', kind: t.pnl < -0.004 ? 'loss' : 'win', flat: Math.abs(t.pnl) <= 0.004, title: t.asset, side: t.side, meta: (t.lev > 0 ? nf(t.lev, t.lev % 1 ? 1 : 0) + 'x  ' : '') + 'Perpetuo',
+    big: pcS(roe, 1), cap: t.margin > 0 ? (t.pnl < -0.004 ? '' : 'sobre el margen') : 'sobre la cuenta', amount: SHO.amount && t.pnl >= -0.004 ? usdS(t.pnl) + ' USDT' : '', cols: c, name: SHO.name.trim(),
+    date: d.getDate() + ' ' + MES[d.getMonth()] + ' ' + d.getFullYear() + ' · ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) };
+  if (r > 0.004) { o.sub = '1:' + shareR(r); o.subCap = 'riesgo / beneficio'; }
+  else if (r < -0.004) { o.sub = '−' + shareR(r) + 'R'; o.subCap = r < -1.02 ? 'más que el riesgo planeado' : r > -0.98 ? 'menos que el riesgo planeado' : 'el riesgo planeado'; }
+  return o;
+}
+function shareTrack(E) {
+  var px = sharePeriods().filter(function (p) { return p[0] === SHO.period; })[0][2], L = E.list.filter(function (e) { return e.date.indexOf(px) === 0; }), s = stats(L), P = periodStats(E, px), n = new Date();
+  var a = L[0].date.split('-'), z = L[L.length - 1].date.split('-'), ma = MES[+a[1] - 1], mz = MES[+z[1] - 1];
+  var span = a[0] !== z[0] ? ma + ' ' + a[0] + ' a ' + mz + ' ' + z[0] : ma === mz ? mz + ' ' + z[0] : ma + ' a ' + mz + ' ' + z[0], ret = P.ret || 0;
+  var c = [['Operaciones', String(s.n)], ['Win rate', s.wr == null ? '—' : pc(s.wr, 0)], ['R:R real', s.rr == null ? '—' : '1:' + shareR(s.rr)]];
+  if (SHO.plan) c.push(['Plan cumplido', pc(s.cmp, 0)]);
+  return { type: 'track', kind: s.pnl < -0.004 ? 'loss' : 'win', flat: Math.abs(s.pnl) <= 0.004, title: 'Mi track record', meta: 'Futuros · ' + span, big: pcS(ret, Math.abs(ret) < 100 ? 2 : 1), cap: 'de rendimiento',
+    amount: SHO.amount ? usdS(s.pnl) + ' USDT' : '', cols: c, curve: [L[0].capBefore].concat(L.map(function (e) { return e.capAfter; })), name: SHO.name.trim(), date: n.getDate() + ' ' + MES[n.getMonth()] + ' ' + n.getFullYear() };
+}
+function shareData() {
+  var E = evaluate();
+  if (SH.id == null) return E.list.length ? shareTrack(E) : null;
+  return E.byId[SH.id] ? shareOp(E.byId[SH.id]) : null;
+}
+function openShare(id) {
+  var E = evaluate(); if (!window.FXShare || (id == null ? !E.list.length : !E.byId[id])) return;
+  SH = { id: id, blob: null, seq: 0 }; if (id == null) SHO.period = 'all';
+  function chk(k, lab) { return '<label class="fx-sh-ck"><input type="checkbox" data-sh="' + k + '"' + (SHO[k] ? ' checked' : '') + '/><span>' + lab + '</span></label>'; }
+  function seg(act, L, on) { return '<div class="fx-seg sm" role="group">' + L.map(function (o) { return '<button type="button" class="' + (o[0] === on ? 'on' : '') + '" aria-pressed="' + (o[0] === on) + '" data-act="' + act + '" data-v="' + o[0] + '"' + (o[3] ? ' disabled' : '') + '>' + o[1] + '</button>'; }).join('') + '</div>'; }
+  var per = sharePeriods().map(function (p) { return [p[0], p[1], p[2], !E.list.some(function (e) { return e.date.indexOf(p[2]) === 0; })]; });
+  $('fx-mbox').classList.add('wide');
+  openModal('<div class="fx-sh"><div class="fx-sh-l"><canvas id="fx-sh-cv" width="1080" height="1350" role="img" aria-label="Vista previa de la tarjeta"></canvas></div><div class="fx-sh-r">' +
+    '<button type="button" class="fx-x fx-sh-x" data-act="mclose" aria-label="Cerrar">✕</button><span class="fx-k gd">' + (id == null ? 'Track record' : 'Operación #' + pad(E.byId[id].num)) + '</span><h3>Compartí tus <span class="gt">resultados</span></h3>' +
+    '<div class="fx-sh-f"><span>Diseño</span><div class="fx-sh-t">' + FXShare.THEMES.map(function (t) { var on = t[0] === SHO.theme; return '<button type="button" class="' + (on ? 'on' : '') + '" aria-pressed="' + on + '" data-act="sh-theme" data-v="' + t[0] + '"><canvas width="216" height="270" data-th="' + t[0] + '" aria-hidden="true"></canvas>' + t[1] + '</button>'; }).join('') + '</div></div>' +
+    (id == null ? '<div class="fx-sh-f"><span>Período</span>' + seg('sh-period', per, SHO.period) + '</div>' : '') +
+    '<div class="fx-sh-f"><span>Tamaño</span>' + seg('sh-size', [['0', 'Publicación'], ['1', 'Historia']], SHO.story ? '1' : '0') + '</div>' +
+    '<div class="fx-sh-f"><span>Qué mostrar</span><div class="fx-sh-cks">' + (id == null ? '' : chk('prices', 'Precios')) + chk('plan', 'Cumplimiento del plan') + (id != null && E.byId[id].t.pnl < -0.004 ? '' : chk('amount', 'Monto en USDT')) + '</div></div>' +
+    '<div class="fx-fld"><label for="fx-sh-name">Nombre en la tarjeta</label><div class="fx-in"><input id="fx-sh-name" data-sh="name" maxlength="30" autocomplete="off" value="' + esc(SHO.name) + '"/></div></div>' +
+    '<div class="fx-err" id="fx-sh-err" hidden></div>' +
+    '<div class="fx-mbtns"><button type="button" class="fx-btn ghost sm" data-act="sh-copy" disabled><i class="fa-regular fa-copy"></i>Copiar</button><button type="button" class="fx-btn ' + (shareCan() ? 'ghost ' : '') + 'sm" data-act="sh-down" disabled><i class="fa-solid fa-download"></i>Descargar</button>' +
+    (shareCan() ? '<button type="button" class="fx-btn sm" data-act="sh-send" disabled><i class="fa-solid fa-share-nodes"></i>Compartir</button>' : '') + '</div></div></div>');
+  drawShare(true);
+}
+// En el celular se puede mandar la imagen directo a otras apps
+function shareCan() { try { return !!(navigator.canShare && window.File && matchMedia('(pointer:coarse)').matches && navigator.canShare({ files: [new File(['x'], 'x.png', { type: 'image/png' })] })); } catch (e) { return false; } }
+function shareBtns(on) { ['sh-copy', 'sh-down', 'sh-send'].forEach(function (a) { var b = $('fx-mbox').querySelector('[data-act="' + a + '"]'); if (b) b.disabled = !on; }); }
+function drawShare(thumbs) {
+  var me = SH, d = shareData(), cv = $('fx-sh-cv'), er = $('fx-sh-err'); if (!me || !d || !cv) return;
+  var seq = ++me.seq, stale = function () { return SH !== me || me.seq !== seq; };
+  me.blob = null; shareBtns(false);
+  FXShare.draw(cv, d, { theme: SHO.theme, story: SHO.story, stale: stale }).then(function (ok) {
+    if (!ok) return; er.hidden = true;
+    cv.toBlob(function (b) { if (stale() || !b) return; me.blob = b; shareBtns(true); }, 'image/png');
+  }).catch(function () { if (stale()) return; er.textContent = 'No se pudo armar la imagen. Revisá tu conexión y elegí el diseño de nuevo.'; er.hidden = false; });
+  if (thumbs) [].forEach.call($('fx-mbox').querySelectorAll('[data-th]'), function (k) { FXShare.draw(k, d, { theme: k.getAttribute('data-th'), w: 216, stale: stale }).catch(function () {}); });
+}
+function shareName() {
+  var e = SH.id == null ? null : evaluate().byId[SH.id];
+  return 'tu1btc-' + (e ? e.t.asset.toLowerCase().replace(/[^a-z0-9]+/g, '') + '-' + e.date : 'track-record-' + todayKey()) + '.png';
+}
+function shareDown() {
+  if (!SH || !SH.blob) return;
+  var a = document.createElement('a'), u = URL.createObjectURL(SH.blob);
+  a.href = u; a.download = shareName(); document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(u); }, 10000);
+  toast('Imagen descargada', 'Ya podés subirla a tus redes.');
+}
+function shareCopy() {
+  if (!SH || !SH.blob) return;
+  var no = function () { toast('No se pudo copiar', 'Tu navegador no lo permite. Usá Descargar.', 'd'); };
+  if (!navigator.clipboard || !window.ClipboardItem) { no(); return; }
+  navigator.clipboard.write([new ClipboardItem({ 'image/png': SH.blob })]).then(function () { toast('Imagen copiada', 'Pegala donde quieras compartirla.'); }, no);
+}
+function shareSend() {
+  if (!SH || !SH.blob) return;
+  navigator.share({ files: [new File([SH.blob], shareName(), { type: 'image/png' })] }).catch(function (e) { if (e && e.name !== 'AbortError') toast('No se pudo compartir', 'Usá Descargar y subila desde tu galería.', 'd'); });
+}
+function shareSet(btn, k, v) {
+  SHO[k] = v; shareKeep();
+  [].forEach.call(btn.parentNode.children, function (x) { var on = x === btn; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); });
+  drawShare(k === 'period');
+}
+
 function openModal(html) { $('fx-mbox').innerHTML = html; $('fx-modal').hidden = false; syncLock(); }
-function closeModal() { $('fx-modal').hidden = true; $('fx-mbox').innerHTML = ''; CONF = null; syncLock(); }
+function closeModal() { $('fx-modal').hidden = true; $('fx-mbox').innerHTML = ''; $('fx-mbox').classList.remove('wide'); CONF = null; SH = null; syncLock(); }
 function confirmBox(o) {
   CONF = o;
   openModal('<span class="fx-k ' + (o.danger ? 'dn' : 'gd') + '">' + esc(o.k) + '</span><h3>' + esc(o.title) + '</h3><p>' + esc(o.text) + '</p>' +
@@ -1050,6 +1148,13 @@ root.addEventListener('click', function (ev) {
     case 'plan-reset': PD = null; render(); break;
     case 'plan-activate': planActivate(b, b.getAttribute('data-edit') === '1'); break;
     case 'mclose': closeModal(); break;
+    case 'share': openShare(b.hasAttribute('data-id') ? +b.getAttribute('data-id') : null); break;
+    case 'sh-theme': shareSet(b, 'theme', v); break;
+    case 'sh-size': shareSet(b, 'story', v === '1'); break;
+    case 'sh-period': shareSet(b, 'period', v); break;
+    case 'sh-down': shareDown(); break;
+    case 'sh-copy': shareCopy(); break;
+    case 'sh-send': shareSend(); break;
     case 'myes':
       if (CONF && CONF.onYes) { b.disabled = true; var fn = CONF.onYes; Promise.resolve(fn()).then(closeModal); } else closeModal();
       break;
@@ -1059,12 +1164,14 @@ root.addEventListener('input', function (ev) {
   var el = ev.target;
   if (el.hasAttribute('data-cf') && C) { C[el.getAttribute('data-cf')] = el.value; if (el.id === 'cf-fee' && numP(el.value) >= 0 && numP(el.value) <= 1) feeKeep(el.value); calcLive(); }
   else if (el.hasAttribute('data-tf') && D) { var tk = el.getAttribute('data-tf'); D[tk] = el.value; liveForm(); }
+  else if (el.getAttribute('data-sh') === 'name' && SH) { SHO.name = el.value; shareKeep(); shareBtns(false); clearTimeout(SH.t); SH.t = setTimeout(function () { drawShare(true); }, 250); }
   else if (el.hasAttribute('data-pf') && PD) { PD[el.getAttribute('data-pf')] = el.value; var p = $('fx-pf-prev'); if (p) p.innerHTML = planPreviewHTML(); }
   else if (el.hasAttribute('data-pr') && PD) { PD.rules[+el.getAttribute('data-pr')].text = el.value; var q = $('fx-pf-prev'); if (q) q.innerHTML = planPreviewHTML(); }
 });
 // Al cambiar la fecha de la operación puede cambiar el plan vigente (reglas): redibujar
 root.addEventListener('change', function (ev) {
-  if (ev.target.id === 'tf-dt' && D) drawForm();
+  if (ev.target.type === 'checkbox' && ev.target.hasAttribute('data-sh') && SH) { SHO[ev.target.getAttribute('data-sh')] = ev.target.checked; shareKeep(); drawShare(true); }
+  else if (ev.target.id === 'tf-dt' && D) drawForm();
   else if (ev.target.id === 'fx-file') readImages([].slice.call(ev.target.files || []));
 });
 // Captura del gráfico: pegar (Ctrl+V) con el formulario abierto, o arrastrar sobre el panel

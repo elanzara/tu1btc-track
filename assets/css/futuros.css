@@ -382,6 +382,29 @@ html.dark #fx input[type=datetime-local]{color-scheme:dark}
 #fx .fx-mbox h3{font-size:1.5rem;margin:10px 0}
 #fx .fx-mbox p{color:var(--tx3);font-size:14.5px;line-height:1.6}
 #fx .fx-mbtns{display:flex;gap:10px;justify-content:flex-end;margin-top:22px;flex-wrap:wrap}
+/* compartir resultados */
+#fx .fx-rw{position:relative}
+#fx .fx-rw .fx-row{padding-right:58px}
+#fx .fx-rw .fx-rw-s{position:absolute;right:12px;top:50%;margin-top:-18px}
+#fx .fx-mbox.wide{width:min(900px,100%)}
+#fx .fx-sh{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:28px;align-items:center}
+#fx .fx-sh-l{text-align:center;min-width:0}
+#fx .fx-sh-l canvas{display:block;max-width:100%;max-height:min(640px,calc(100vh - 110px));width:auto;height:auto;margin:auto;border-radius:12px;background:#000}
+#fx .fx-sh-r{position:relative;min-width:0;display:flex;flex-direction:column;gap:16px}
+#fx .fx-sh-r h3{margin:-8px 0 0}
+#fx .fx-sh-x{position:absolute;top:-8px;right:-8px}
+#fx .fx-sh-f>span{display:block;font-size:13.5px;font-weight:500;color:var(--tx2);margin-bottom:7px}
+#fx .fx-sh-t{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+#fx .fx-sh-t button{font-size:12.5px;font-weight:500;color:var(--tx3);text-align:center;border-radius:10px;padding:4px 4px 7px;border:2px solid transparent;transition:.2s}
+#fx .fx-sh-t button:hover{color:var(--tx)}
+#fx .fx-sh-t button.on{border-color:var(--orange);color:var(--tx)}
+#fx .fx-sh-t canvas{display:block;width:100%;height:auto;border-radius:6px;background:#000;margin-bottom:6px}
+#fx .fx-seg button[disabled]{opacity:.4;pointer-events:none}
+#fx .fx-sh-cks{display:flex;flex-wrap:wrap;gap:8px 18px}
+#fx .fx-sh-ck{display:inline-flex;align-items:center;gap:8px;font-size:14px;color:var(--tx);cursor:pointer}
+#fx .fx-sh-ck input{width:18px;height:18px;accent-color:var(--orange);margin:0}
+#fx .fx-sh .fx-mbtns{margin-top:4px;justify-content:flex-start}
+@media(max-width:768px){#fx .fx-sh{grid-template-columns:minmax(0,1fr);gap:18px}#fx .fx-sh-l canvas{max-height:46vh}#fx .fx-sh .fx-mbtns .fx-btn{flex:1}#fx .fx-rw .fx-row{padding-right:52px}#fx .fx-rw .fx-rw-s{right:8px}}
 #fx .fx-toasts{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:1300;display:flex;flex-direction:column;gap:8px;width:min(440px,calc(100% - 32px));pointer-events:none}
 #fx .fx-toast{background:var(--surface);border-left:4px solid var(--up);border-radius:10px;padding:12px 14px;box-shadow:var(--shadow-lg);opacity:0;transform:translateY(12px);transition:opacity .3s var(--ease),transform .3s var(--ease)}
 #fx .fx-toast.on{opacity:1;transform:none}

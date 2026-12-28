@@ -12,6 +12,7 @@ $boot = [
     'rules'    => FUTURES_DEFAULT_RULES,
     'chart'    => url('futuros_imagen.php'),
     'chartMax' => futures_schema_ready() ? FUTURES_CHARTS_MAX : 0,
+    'shareImg' => ['logo' => asset('img/logo.png'), 'dir' => asset('img/compartir')],
     'feedback' => futures_feedback_boot($user),
     'state'    => futures_state((int) $user['id'], futures_account_current((int) $user['id'], $_GET['bitacora'] ?? null)),
 ];
@@ -71,4 +72,4 @@ view('header', [
     <div class="fx-toasts" id="fx-toasts" aria-live="polite"></div>
 </div>
 <script>window.FX_BOOT = <?= json_encode($boot, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;</script>
-<?php view('footer', ['extraJs' => [asset('js/futuros.js') . '?v=' . filemtime(APP_ROOT . '/assets/js/futuros.js')]]); ?>
+<?php view('footer', ['extraJs' => [asset('js/futuros-compartir.js') . '?v=' . filemtime(APP_ROOT . '/assets/js/futuros-compartir.js'), asset('js/futuros.js') . '?v=' . filemtime(APP_ROOT . '/assets/js/futuros.js')]]); ?>
