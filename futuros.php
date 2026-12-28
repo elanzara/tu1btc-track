@@ -12,7 +12,9 @@ $boot = [
     'rules'    => FUTURES_DEFAULT_RULES,
     'chart'    => url('futuros_imagen.php'),
     'chartMax' => futures_schema_ready() ? FUTURES_CHARTS_MAX : 0,
-    'shareImg' => ['logo' => asset('img/logo.png'), 'dir' => asset('img/compartir')],
+    'shareImg' => ['logo' => asset('img/logo.png'), 'dir' => asset('img/compartir'),
+        // versión de las imágenes: cambia cuando se reemplaza alguna, así el navegador no usa la guardada
+        'v' => max(array_map('filemtime', glob(APP_ROOT . '/assets/img/compartir/*.*') ?: [__FILE__]))],
     'feedback' => futures_feedback_boot($user),
     'state'    => futures_state((int) $user['id'], futures_account_current((int) $user['id'], $_GET['bitacora'] ?? null)),
 ];

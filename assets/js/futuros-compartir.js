@@ -150,8 +150,8 @@ function cardDark(c, d, I, theme, H) {
 }
 
 function draw(cv, d, o) {
-  var base = window.FX_BOOT.shareImg, bull = o.theme !== 'moneda';
-  return Promise.all([img(base.logo), img(base.dir + '/moneda.png'), bull ? img(base.dir + '/' + o.theme + '-' + d.kind + '.jpg') : null, fonts()]).then(function (r) {
+  var base = window.FX_BOOT.shareImg, bull = o.theme !== 'moneda', v = base.v ? '?v=' + base.v : '';
+  return Promise.all([img(base.logo), img(base.dir + '/moneda.png' + v), bull ? img(base.dir + '/' + o.theme + '-' + d.kind + '.jpg' + v) : null, fonts()]).then(function (r) {
     var H = o.story ? 1920 : 1350, I = { logo: r[0], coin: r[1], art: r[2] }, b = document.createElement('canvas'), c;
     b.width = W; b.height = H; c = b.getContext('2d');
     cardDark(c, d, I, o.theme, H);
