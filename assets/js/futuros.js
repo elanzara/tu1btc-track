@@ -366,7 +366,7 @@ function nextRisk(E) {
   if (!(base > 0)) stop = 'Tu capital actual es 0 o negativo.';
   else if (left <= 0.004) stop = 'Llegaste a tu pérdida máxima del día (' + nf(rs.lim, 2) + ' USDT).';
   else if (!opsLeft) stop = 'Ya hiciste ' + rs.d.n + ' de ' + p.maxOps + ' ' + pl(p.maxOps, 'operación permitida', 'operaciones permitidas') + ' por día.';
-  return { amt: r2(Math.max(0, amt)), base: base, pct: p.riskPct, cap: E.capital, why: why, stop: stop, tomorrow: tomorrow, left: left, lim: rs.lim, used: rs.lossUsed, ops: rs.d.n, maxOps: p.maxOps, opsLeft: opsLeft };
+  return { amt: r2(Math.max(0, amt)), base: base, pct: p.riskPct, cap: E.capital, why: why, stop: stop, tomorrow: tomorrow, left: left, lim: rs.lim, lossPct: p.maxLossPct, used: rs.lossUsed, ops: rs.d.n, maxOps: p.maxOps, opsLeft: opsLeft };
 }
 function nextRiskHTML(E) {
   var n = nextRisk(E), cut = !n.stop && n.amt < n.base - 0.004;
@@ -376,10 +376,10 @@ function nextRiskHTML(E) {
       (n.stop ? (n.base > 0 ? '<b class="fx-nr-v">Hoy no podés operar más, alcanzaste el límite diario</b><p>' + esc(n.stop) + ' Mañana podés volver a operar con ' + nf(n.tomorrow, 2) + ' USDT de riesgo.</p>'
           : '<b class="fx-nr-v">No podés operar</b><p>' + esc(n.stop) + '</p>')
         : '<b class="fx-nr-v">' + nf(n.amt, 2) + ' <small>USDT</small></b>' +
-          '<p>' + (cut ? esc(n.why) + ' Tu riesgo normal es ' + nf(n.base, 2) + ' USDT (' + pc(n.pct, 2) + ' de tu capital).' : pc(n.pct, 2) + ' de tu capital actual (' + usd(n.cap) + ' USDT), según tu plan.') + '</p>') +
+          '<p>' + (cut ? esc(n.why) + ' Tu riesgo normal es ' + nf(n.base, 2) + ' USDT (' + pc(n.pct, 2) + ' de tu capital).' : 'Riesgo máximo por operación: ' + pc(n.pct, 2) + ' de tu capital actual (' + usd(n.cap) + ' USDT), según tu plan.') + '</p>') +
     '</div><div class="fx-nr-a"><button type="button" class="fx-btn ghost sm" data-act="calc"><i class="fa-solid fa-calculator"></i>Calcular palanca</button>' + BTN_NEW.replace('fx-btn"', 'fx-btn sm"') + '</div>' +
     (n.base > 0 ? '<div class="fx-nr-d">' +
-      day('Hoy todavía podés arriesgar', nf(n.left, 2) + ' <em>de ' + nf(n.lim, 2) + ' USDT</em>', n.used > 0.004 ? 'Ya usaste ' + nf(n.used, 2) + ' USDT de tu límite diario' : 'Todavía no usaste tu límite diario', n.lim > 0 ? n.used / n.lim : 0) +
+      day('Hoy todavía podés arriesgar', nf(n.left, 2) + ' <em>de ' + nf(n.lim, 2) + ' USDT</em>', 'Pérdida máxima por día: ' + pc(n.lossPct, 2) + ' de tu capital. ' + (n.used > 0.004 ? 'Ya usaste ' + nf(n.used, 2) + ' USDT' : 'Todavía no usaste nada'), n.lim > 0 ? n.used / n.lim : 0) +
       day('Operaciones que podés tomar máximo por día', n.maxOps, n.ops ? 'Hoy ya hiciste ' + n.ops + (n.opsLeft ? ', te ' + pl(n.opsLeft, 'queda ', 'quedan ') + n.opsLeft : ', no te quedan más') : 'Todavía no operaste hoy', n.ops / n.maxOps) +
       '<button type="button" class="fx-link" data-act="tab" data-v="plan">Cambiar límites en Mi plan</button></div>' : '') + '</div>';
 }
