@@ -148,11 +148,11 @@ function stats(L) {
   s.wr = s.w + s.l ? s.w / (s.w + s.l) * 100 : null;
   s.cmp = s.n ? s.inPlan / s.n * 100 : null;
   s.avgRisk = s.n ? s.rsum / s.n : null;
-  // R de cada operación = P&L ÷ riesgo asumido (+3R = ganó 3 veces lo que arriesgó)
+  // R de cada operación = P&L ÷ riesgo que permitía el plan en ese momento (+3R = ganó 3 veces ese riesgo)
   var rw = [], rl = [], rAll = [];
   L.forEach(function (e) {
-    var t = e.t; if (!(t.riskUsd > 0)) return;
-    var r = t.pnl / t.riskUsd; rAll.push(r);
+    var t = e.t; if (!(e.maxRisk > 0)) return;
+    var r = t.pnl / e.maxRisk; rAll.push(r);
     if (t.result === 'WIN' && r > 0) rw.push(r); else if (t.result === 'LOSS' && r < 0) rl.push(-r);
   });
   function avg(a) { return a.length ? a.reduce(function (x, y) { return x + y; }, 0) / a.length : null; }
@@ -462,13 +462,17 @@ function sidesCardHTML(L) {
 function meter(lab, val, frac, c) { return '<div class="fx-meter"><div class="fx-meter-h"><span>' + lab + '</span><b>' + val + '</b></div><div class="fx-bar ' + (c || '') + '"><i style="width:' + Math.round(Math.max(0, Math.min(1, frac)) * 100) + '%"></i></div></div>'; }
 function kv(k, v) { return '<div class="fx-kv"><span>' + k + '</span><b>' + v + '</b></div>'; }
 function emptyOps() { return '<div class="fx-empty"><h3>Todavía no hay operaciones</h3><p>Registrá tu primera operación de futuros. Las métricas, el volumen y el cumplimiento se actualizan solos.</p>' + BTN_NEW + '</div>'; }
-// Ratio riesgo/beneficio de una operación ganadora: ganancia ÷ riesgo asumido (50 de riesgo, 150 de ganancia → 1:3)
-function rrOf(t) {
-  if (t.result !== 'WIN' || !(t.riskUsd > 0) || !(t.pnl > 0)) return '';
-  var r = t.pnl / t.riskUsd;
-  return '1:' + nf(r, 2).replace(/,?0+$/, '');
+// Ratio riesgo/beneficio de cada operación: resultado ÷ riesgo que permitía el plan en ese momento
+// (permitía 50: ganó 150 → 1:3, perdió 50 → −1, perdió 100 → −2)
+function rrHTML(e) {
+  var t = e.t, win = t.result === 'WIN' && t.pnl > 0, base = e.maxRisk;
+  if (!(base > 0) || !(win || (t.result === 'LOSS' && t.pnl < 0))) return '';
+  var x = nf(Math.abs(t.pnl) / base, 2).replace(/,00$|(,\d)0$/, '$1');
+  return ' · <em class="fx-rr' + (win ? '' : ' d') + '" title="' + (win ? 'Ganancia' : 'Pérdida') + ' ÷ riesgo que permitía tu plan en ese momento (' + nf(base, 2) + ' USDT)">R:R ' + (win ? '1:' : x === '0' ? '' : '−') + x + '</em>';
 }
-// Listados: la última operación cargada arriba (por fecha de carga, no por fecha del trade)
+// Bitácora: por fecha de la operación, la más nueva arriba (evaluate() ya las deja de la más vieja a la más nueva)
+function byDate(L) { return L.slice().reverse(); }
+// Últimas operaciones del Panel: la última cargada arriba (por fecha de carga, no por fecha del trade)
 function byLoad(L) { return L.slice().sort(function (a, b) { return b.t.created - a.t.created || b.t.id - a.t.id; }); }
 function rowHTML(e) {
   var t = e.t, er = errorsOf(e);
@@ -476,7 +480,7 @@ function rowHTML(e) {
     '<span class="fx-c-n"><b>#' + pad(e.num) + '</b><small>' + fdt(t.ts) + '</small></span>' +
     '<span class="fx-c-a"><b><em class="fx-side ' + (t.side === 'LONG' ? 'L' : 'S') + '">' + t.side + '</em>' + esc(t.asset) + '</b><small>' + nf(t.margin, 2) + ' × ' + nf(t.lev, t.lev % 1 ? 1 : 0) + 'x' + (t.setup ? ' · <em class="fx-setup">' + esc(setupLabel(t.setup)) + '</em>' : '') + '</small></span>' +
     '<span class="fx-c-v"><b>' + nf(e.vol, 0) + ' USDT</b><small>volumen nocional</small></span>' +
-    '<span class="fx-c-r"><b class="' + cls(t.pnl) + '">' + usdS(t.pnl) + '</b><small>' + RES[t.result] + (rrOf(t) ? ' · <em class="fx-rr" title="Ratio riesgo/beneficio: ganancia ÷ riesgo asumido">R:R ' + rrOf(t) + '</em>' : '') + '</small></span>' +
+    '<span class="fx-c-r"><b class="' + cls(t.pnl) + '">' + usdS(t.pnl) + '</b><small>' + RES[t.result] + rrHTML(e) + '</small></span>' +
     '<span class="fx-c-k">' + pc(e.riskPct, 2) + '<small>riesgo</small></span>' +
     '<span class="fx-c-p">' + (e.inPlan ? '<em class="fx-tag u">Dentro del plan</em>' : '<em class="fx-tag d" title="' + esc(er.join(' · ')) + '">' + esc(er[0] || 'Fuera del plan') + (er.length > 1 ? ' +' + (er.length - 1) : '') + '</em>') + '</span>' +
     '<span class="fx-c-c"><i class="fa-solid fa-chevron-right"></i></span></button>';
@@ -486,12 +490,12 @@ function rowHTML(e) {
 var FILTERS = [['all', 'Todas'], ['win', 'Ganadas'], ['loss', 'Perdidas'], ['be', 'Break even'], ['long', 'Long'], ['short', 'Short'], ['out', 'Fuera del plan']];
 function fpass(f, e) { var t = e.t; return f === 'win' ? t.result === 'WIN' : f === 'loss' ? t.result === 'LOSS' : f === 'be' ? t.result === 'BE' : f === 'long' ? t.side === 'LONG' : f === 'short' ? t.side === 'SHORT' : f === 'out' ? !e.inPlan : true; }
 function renderLog(v, E) {
-  var f = UI.filter || 'all', L = byLoad(E.list.filter(function (e) { return fpass(f, e); }));
+  var f = UI.filter || 'all', L = byDate(E.list.filter(function (e) { return fpass(f, e); }));
   var h = head('Bitácora · ' + esc(accName()), 'Tus <span class="gt">operaciones</span>', 'Cada operación se revisa contra el plan que estaba activo en ese momento. Tocá una operación para editarla o eliminarla: todas las métricas se recalculan.', BTN_NEW);
   if (E.list.length) {
     h += '<div class="fx-filt">' + FILTERS.map(function (x) { var n = E.list.filter(function (e) { return fpass(x[0], e); }).length; return '<button type="button" class="fx-chip ' + (f === x[0] ? 'on' : '') + '" data-act="filter" data-v="' + x[0] + '">' + x[1] + ' <em>' + n + '</em></button>'; }).join('') + '</div>';
     h += L.length ? '<div class="fx-list">' + L.map(rowHTML).join('') + '</div>' : '<div class="fx-empty"><h3>Sin resultados</h3><p>No hay operaciones con este filtro.</p></div>';
-    h += '<p class="fx-disc"><b>Volumen nocional</b> = margen × apalancamiento, calculado automáticamente. <b>Riesgo</b> = riesgo asumido sobre el capital de referencia.</p>';
+    h += '<p class="fx-disc"><b>Volumen nocional</b> = margen × apalancamiento, calculado automáticamente. <b>Riesgo</b> = riesgo asumido sobre el capital de referencia. <b>R:R</b> = resultado ÷ riesgo que permitía tu plan en ese momento.</p>';
   } else h += emptyOps();
   v.innerHTML = bgWrap(h);
 }

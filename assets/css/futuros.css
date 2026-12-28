@@ -286,6 +286,7 @@ html.dark #fx input[type=datetime-local]{color-scheme:dark}
 #fx .fx-c-r small{font-size:12px;color:var(--tx3)}
 #fx .fx-setup{font-style:normal;font-weight:600;color:var(--orange)}
 #fx .fx-rr{font-style:normal;font-weight:700;color:var(--up);white-space:nowrap}
+#fx .fx-rr.d{color:var(--dn)}
 #fx .fx-c-k{grid-area:k;min-width:0;text-align:right;font-size:13px;color:var(--tx2);font-variant-numeric:tabular-nums}
 #fx .fx-c-k small{font-size:11px;color:var(--tx3)}
 #fx .fx-c-p{grid-area:p;min-width:0;text-align:right}
