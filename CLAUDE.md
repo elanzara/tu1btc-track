@@ -27,6 +27,9 @@ Ver `README.md` para instalación local, estructura de carpetas y seguridad.
   (`futures_chart_clean`), las guarda en `storage/trades/` (sin acceso web) y las sirve con `futuros_imagen.php`.
 - `app/futures_image.php` (lectura de capturas de PnL con la API de Claude) quedó sin uso desde el formulario.
 - Sección Feedback (`feedback.php`, `app/feedback.php`, `admin/usuario_feedback.php`).
+  También es una pestaña de Trading futuros, al lado de Mi plan, con el contador de mensajes sin leer.
+- Aviso al super admin de usuarios que incumplen las reglas de su propio plan (`app/alerts.php`, `app/views/breach_alerts.php`), en Inicio y Usuarios.
+  Repite en PHP el cálculo de `evaluate()` de `assets/js/futuros.js`: si cambia uno, cambiar el otro. Se da por respondido al enviarle un feedback.
 - Pendiente: Spot, La Scaloneta, La Atrevida (preguntar al usuario qué son antes de construirlos).
 
 ### Convenciones

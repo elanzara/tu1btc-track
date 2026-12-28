@@ -44,24 +44,32 @@ function feedback_latest_unread(int $userId): ?array
     return $stmt->fetch() ?: null;
 }
 
-/** Datos para la tarjeta de feedback del Panel de futuros (null si no hay nada sin leer). */
+/** Datos para la pestaña Feedback de Trading futuros (null si al usuario no le corresponde verla). */
 function futures_feedback_boot(array $user): ?array
 {
-    if (!feedback_visible_for($user) || !($f = feedback_latest_unread((int) $user['id']))) {
+    if (!feedback_visible_for($user)) {
         return null;
     }
-    return [
-        'url'    => url('feedback.php'),
-        'n'      => feedback_unread_count((int) $user['id']),
+    $items = array_map(static fn(array $f) => [
+        'id'     => (int) $f['id'],
         'author' => $f['author'] !== '' ? $f['author'] : 'Administrador',
-        'msg'    => mb_strimwidth($f['message'], 0, 280, '…'),
+        'msg'    => $f['message'],
         'at'     => strtotime($f['created_at']) * 1000,
+        'unread' => $f['read_at'] === null,
+    ], feedback_list((int) $user['id']));
+    return [
+        'n'     => count(array_filter($items, static fn(array $f) => $f['unread'])),
+        'items' => $items,
+        'admin' => (bool) impersonator(),   // el super admin viendo la cuenta puede escribir y borrar
+        'max'   => FEEDBACK_MAX_CHARS,
     ];
 }
 
-function feedback_mark_read(int $userId): void
+/** Marca como leídos los mensajes; con $upTo, solo hasta ese id (los que el usuario llegó a ver). */
+function feedback_mark_read(int $userId, ?int $upTo = null): void
 {
-    db()->prepare('UPDATE user_feedback SET read_at = NOW() WHERE user_id = ? AND read_at IS NULL')->execute([$userId]);
+    db()->prepare('UPDATE user_feedback SET read_at = NOW() WHERE user_id = ? AND read_at IS NULL AND id <= ?')
+        ->execute([$userId, $upTo ?? PHP_INT_MAX]);
 }
 
 /** Lo ve en la app: usuarios comunes y el usuario que el super admin está viendo. */

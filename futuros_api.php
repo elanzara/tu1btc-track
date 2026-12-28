@@ -79,6 +79,28 @@ switch ($in['action'] ?? '') {
         futures_trade_delete($uid, need_account($acc), (int) ($data['id'] ?? 0));
         api_out(['ok' => true, 'state' => futures_state($uid, $acc)]);
 
+    case 'feedback_read':
+        // El usuario abrió la pestaña: ve los mensajes y quedan leídos. Si la abre el super admin, no se marcan.
+        $fb = futures_feedback_boot($user);
+        if ($fb && !$fb['admin'] && $fb['n']) feedback_mark_read($uid, max(array_column($fb['items'], 'id')));
+        api_out(['ok' => true, 'feedback' => $fb]);
+
+    case 'feedback_send':
+    case 'feedback_delete':
+        $admin = impersonator();
+        if (!$admin) {
+            api_out(['ok' => false, 'errors' => ['Solo un super admin puede hacer eso.']], 403);
+        }
+        $emailOk = null;
+        if ($in['action'] === 'feedback_send') {
+            [$errors, $emailOk] = feedback_send($admin, $user, is_string($data['message'] ?? null) ? $data['message'] : '');
+            if ($errors) api_out(['ok' => false, 'errors' => $errors]);
+        } else {
+            $fid = (int) ($data['id'] ?? 0);
+            if (in_array($fid, array_map('intval', array_column(feedback_list($uid), 'id')), true)) feedback_delete($fid);
+        }
+        api_out(['ok' => true, 'emailOk' => $emailOk, 'feedback' => futures_feedback_boot($user)]);
+
     default:
         api_out(['ok' => false, 'errors' => ['Acción desconocida.']], 400);
 }

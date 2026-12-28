@@ -608,3 +608,31 @@ html.dark .login-logo { filter: drop-shadow(0 0 1px rgba(255, 255, 255, .6)); }
 .fb-card-cta { flex: none; font-weight: 600; color: var(--orange); white-space: nowrap; }
 @media (max-width: 600px) { .fb-card { flex-wrap: wrap; } .fb-card-cta { width: 100%; text-align: right; } }
 @media (max-width: 768px) { .setup-name { flex: 1; min-width: 0; margin-left: 1rem; } .setup-name input { min-width: 0; width: 100%; } }
+
+/* ---------- Incumplimientos del plan (super admin) ---------- */
+.nav-count.red { background: var(--danger); }
+.br-card { margin-bottom: 1.5rem; border-left: 5px solid var(--danger); }
+.br-card.ok { border-left-color: var(--success); }
+.br-head { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
+.br-ico { flex: none; width: 46px; height: 46px; border-radius: 50%; background: var(--danger-soft); color: var(--danger); display: inline-flex; align-items: center; justify-content: center; font-size: 1.25rem; }
+.br-card.ok .br-ico { background: var(--success-soft); color: var(--success); }
+.br-title { flex: 1; min-width: 220px; }
+.br-title h2 { font-size: 1.2rem; font-weight: 600; line-height: 1.3; }
+.br-title p { font-size: .9rem; }
+.br-days { display: flex; gap: 4px; padding: 4px; border-radius: 50px; background: var(--surface-2); }
+.br-days a { padding: .3rem .9rem; border-radius: 50px; font-size: .85rem; font-weight: 500; color: var(--muted); }
+.br-days a.on { background: var(--orange); color: #fff; }
+.br-list { list-style: none; margin-top: 1rem; }
+.br-item { display: flex; align-items: flex-start; gap: .9rem; padding: 1rem 0; border-top: 1px solid var(--border); }
+.br-item:last-child { padding-bottom: 0; }
+.br-body { flex: 1; min-width: 0; }
+.br-who { display: flex; align-items: center; flex-wrap: wrap; gap: .35rem .6rem; }
+.br-rules { list-style: none; margin-top: .4rem; font-size: .92rem; line-height: 1.6; overflow-wrap: anywhere; }
+.br-rules b { color: var(--danger); font-variant-numeric: tabular-nums; }
+.br-item.done .br-rules b { color: var(--muted); }
+html.dark .br-rules b, html.dark .br-ico { color: #f87171; }
+html.dark .br-card.ok .br-ico { color: #4ade80; }
+.br-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; max-width: 360px; }
+.br-acts .btn { white-space: nowrap; }
+.br-more { margin-top: 1rem; font-weight: 500; }
+@media (max-width: 760px) { .br-item { flex-wrap: wrap; } .br-body { flex-basis: calc(100% - 60px); } .br-acts { width: 100%; max-width: none; justify-content: flex-start; } }

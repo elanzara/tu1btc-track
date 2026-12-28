@@ -29,6 +29,10 @@ view('header', ['pageTitle' => 'Inicio', 'activeNav' => 'inicio']);
     </a>
 <?php endif; ?>
 
+<?php if ($stats && ($alerts = breach_alerts_pending())): ?>
+    <?php view('breach_alerts', ['alerts' => $alerts, 'days' => BREACH_DAYS[0]]); ?>
+<?php endif; ?>
+
 <?php if ($stats): ?>
     <section class="stats">
         <div class="stat card">

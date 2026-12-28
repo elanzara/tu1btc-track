@@ -22,6 +22,9 @@ function setupNames(t) {
 var MES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 var DIAS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
 var TABS = [['panel', 'Panel', 'fa-solid fa-table-cells-large'], ['log', 'Bitácora', 'fa-solid fa-list'], ['bal', 'Balance', 'fa-solid fa-calendar-days'], ['plan', 'Mi plan', 'fa-solid fa-sliders']];
+var FB = BOOT.feedback;   // mensajes del super admin (null si no corresponde mostrarlos)
+if (FB) TABS.push(['fb', 'Feedback', 'fa-regular fa-comments']);
+function tabName(x) { return x[1] + (x[0] === 'fb' && FB.n ? ' (' + FB.n + ')' : ''); }
 
 function $(id) { return document.getElementById(id); }
 
@@ -29,6 +32,8 @@ function $(id) { return document.getElementById(id); }
 var S = BOOT.state;
 var UI = { tab: 'panel', filter: 'all' };
 try { var u = JSON.parse(localStorage.getItem(CFG.uiKey) || '{}'); if (u.tab) UI.tab = u.tab; if (u.filter) UI.filter = u.filter; if (u.setupBy) UI.setupBy = u.setupBy; } catch (e) {}
+// Desde el aviso del super admin: directo a las operaciones fuera del plan
+if (BOOT.open === 'out') { UI.tab = 'log'; UI.filter = 'out'; try { history.replaceState(null, '', location.pathname); } catch (e) {} }
 function saveUI() { try { localStorage.setItem(CFG.uiKey, JSON.stringify(UI)); } catch (e) {} }
 
 function api(action, data) {
@@ -177,19 +182,20 @@ function render() {
   var on = hasPlan() && !NEWACC;
   $('fx-top').hidden = !on; $('fx-bnav').hidden = !on;
   $('fx-acc-n').textContent = accName();
-  ['ob', 'panel', 'log', 'bal', 'plan'].forEach(function (k) { $('fx-v-' + k).hidden = true; });
+  ['ob', 'panel', 'log', 'bal', 'plan', 'fb'].forEach(function (k) { $('fx-v-' + k).hidden = true; });
   if (!on) { $('fx-v-ob').hidden = false; renderOb(); return; }
   if (!TABS.some(function (x) { return x[0] === UI.tab; })) UI.tab = 'panel';
   var tab = UI.tab, E = evaluate(), s = stats(E.list);
   $('fx-cap').innerHTML = usd(E.capital) + '<small>USDT</small>';
   $('fx-day').textContent = 'Hoy · ' + wday(todayKey()) + ' ' + fdate(todayKey());
-  $('fx-tabs').innerHTML = TABS.map(function (x) { return '<button type="button" class="' + (tab === x[0] ? 'on' : '') + '" data-act="tab" data-v="' + x[0] + '"' + (tab === x[0] ? ' aria-current="page"' : '') + '>' + x[1] + '</button>'; }).join('');
-  var bn = [TABS[0], TABS[1], ['__fab'], TABS[2], TABS[3]];
-  $('fx-bnav').innerHTML = bn.map(function (x) { return x[0] === '__fab' ? '<button type="button" class="fab" data-act="new" aria-label="Registrar operación"><span><i class="fa-solid fa-plus"></i></span></button>' : '<button type="button" class="' + (tab === x[0] ? 'on' : '') + '" data-act="tab" data-v="' + x[0] + '"><i class="' + x[2] + '"></i>' + x[1] + '</button>'; }).join('');
+  $('fx-tabs').innerHTML = TABS.map(function (x) { return '<button type="button" class="' + (tab === x[0] ? 'on' : '') + (x[0] === 'fb' && FB.n ? ' new' : '') + '" data-act="tab" data-v="' + x[0] + '"' + (tab === x[0] ? ' aria-current="page"' : '') + '>' + tabName(x) + '</button>'; }).join('');
+  var bn = [TABS[0], TABS[1], ['__fab']].concat(TABS.slice(2));
+  $('fx-bnav').innerHTML = bn.map(function (x) { return x[0] === '__fab' ? '<button type="button" class="fab" data-act="new" aria-label="Registrar operación"><span><i class="fa-solid fa-plus"></i></span></button>' : '<button type="button" class="' + (tab === x[0] ? 'on' : '') + (x[0] === 'fb' && FB.n ? ' new' : '') + '" data-act="tab" data-v="' + x[0] + '"><i class="' + x[2] + '"></i>' + tabName(x) + '</button>'; }).join('');
   var v = $('fx-v-' + tab); v.hidden = false;
   if (tab === 'panel') renderPanel(v, E, s);
   else if (tab === 'log') renderLog(v, E);
   else if (tab === 'bal') renderBal(v, E);
+  else if (tab === 'fb') renderFb(v);
   else renderPlan(v);
 }
 function go(tab) { UI.tab = tab; saveUI(); PD = null; render(); window.scrollTo(0, 0); }
@@ -389,8 +395,8 @@ function renderPanel(v, E, s) {
   var p = plan(), rs = riskState(E), first = String(BOOT.nombre || '').split(' ')[0];
   var h = head('Panel · ' + esc(accName()), 'Hola, <span class="gt">' + esc(first) + '</span>', 'Plan v' + S.plans.length + ' · riesgo máx. ' + pc(p.riskPct, 2) + ' por operación · ' + p.maxOps + ' operaciones por día · pérdida diaria máx. ' + pc(p.maxLossPct, 2),
     s.n ? '<button type="button" class="fx-btn ghost sm" data-act="share"><i class="fa-solid fa-share-nodes"></i>Compartir track record</button>' : '');
-  var fb = BOOT.feedback;
-  if (fb) h += '<a class="fx-fb" href="' + esc(fb.url) + '"><span class="fx-fb-i"><i class="fa-regular fa-comments"></i></span><span class="fx-fb-b"><span class="fx-k gd">Nuevo feedback' + (fb.n > 1 ? ' · ' + fb.n + ' sin leer' : '') + ' · ' + esc(fb.author) + ' · ' + fdt(fb.at) + '</span><span class="fx-fb-m">' + esc(fb.msg) + '</span></span><span class="fx-link">Ver</span></a>';
+  var fb = FB && FB.n ? FB.items.filter(function (f) { return f.unread; })[0] : null;
+  if (fb) h += '<button type="button" class="fx-fb" data-act="tab" data-v="fb"><span class="fx-fb-i"><i class="fa-regular fa-comments"></i></span><span class="fx-fb-b"><span class="fx-k gd">Nuevo feedback' + (FB.n > 1 ? ' · ' + FB.n + ' sin leer' : '') + ' · ' + esc(fb.author) + ' · ' + fdt(fb.at) + '</span><span class="fx-fb-m">' + esc(fb.msg.length > 280 ? fb.msg.slice(0, 280) + '…' : fb.msg) + '</span></span><span class="fx-link">Ver</span></button>';
   h += nextRiskHTML(E);
   var ret = E.initial ? s.pnl / E.initial * 100 : 0, cmpC = s.cmp == null ? '' : s.cmp >= 80 ? 'gd' : s.cmp >= 60 ? 'wr' : 'dn';
   h += '<div class="fx-kpis">' +
@@ -1088,6 +1094,52 @@ function toast(title, text, type) {
   setTimeout(function () { el.classList.remove('on'); setTimeout(function () { el.remove(); }, 350); }, 4200);
 }
 
+/* ── feedback: mensajes que el super admin le deja al usuario ── */
+function renderFb(v) {
+  var h = head('Feedback · ' + esc(BOOT.nombre), FB.admin ? 'Escribile a <span class="gt">' + esc(BOOT.nombre) + '</span>' : 'Tu <span class="gt">feedback</span>',
+    FB.admin ? 'Lo que envíes sale firmado por vos y le llega también por email.' : 'Comentarios y correcciones sobre tu trading.');
+  if (FB.admin) h += '<div class="fx-card"><div class="fx-fld"><label for="fx-fb-in">Nuevo mensaje</label><textarea id="fx-fb-in" class="fb-textarea" rows="4" maxlength="' + FB.max + '" placeholder="Ej: superaste tu riesgo máximo en dos operaciones. Volvé al 1% de tu plan."></textarea></div>' +
+    '<div class="fx-err" id="fx-fb-err" role="alert" style="margin-top:12px" hidden></div>' +
+    '<div style="margin-top:14px"><button type="button" class="fx-btn sm" data-act="fb-send"><i class="fa-solid fa-paper-plane"></i>Enviar feedback</button></div></div>';
+  h += FB.items.length ? '<ul class="fb-list fx-fbl">' + FB.items.map(function (f) {
+      return '<li class="fb-item' + (f.unread ? ' unread' : '') + '"><div class="fb-item-h"><span class="fb-author"><i class="fa-solid fa-user-tie"></i> ' + esc(f.author) + '</span><span class="fb-date">' + fts(f.at) + '</span>' +
+        (f.unread ? '<span class="badge badge-orange">' + (FB.admin ? 'Sin leer' : 'Nuevo') + '</span>' : FB.admin ? '<span class="badge badge-green"><i class="fa-solid fa-check-double"></i> Leído</span>' : '') +
+        (FB.admin ? '<button type="button" class="fx-x del fb-del" data-act="fb-del" data-id="' + f.id + '" title="Eliminar mensaje" aria-label="Eliminar mensaje"><i class="fa-solid fa-trash"></i></button>' : '') +
+        '</div><div class="fb-msg">' + esc(f.msg).replace(/\n/g, '<br>') + '</div></li>';
+    }).join('') + '</ul>'
+    : '<div class="fx-empty fx-fbl"><h3>' + (FB.admin ? 'Todavía no le escribiste' : 'Todavía no tenés mensajes') + '</h3><p>' + (FB.admin ? 'Tus mensajes van a quedar guardados acá.' : 'Cuando te dejemos un feedback, lo vas a ver acá y te avisamos por email.') + '</p></div>';
+  v.innerHTML = bgWrap(h);
+  if (FB.n && !FB.admin) fbRead();
+}
+// El usuario abrió la pestaña: se marcan como leídos y se borra el contador (los nuevos siguen resaltados en esta visita)
+function fbRead() {
+  api('feedback_read').then(function (res) {
+    if (!res.ok || !res.feedback) return;
+    FB = res.feedback; FB.n = 0;
+    [].forEach.call(document.querySelectorAll('.nav-count:not(.red), .avatar-dot'), function (x) { x.remove(); });
+    render();
+  });
+}
+function fbSend(btn) {
+  var er = $('fx-fb-err'); btn.disabled = true; er.hidden = true;
+  api('feedback_send', { message: $('fx-fb-in').value }).then(function (res) {
+    btn.disabled = false;
+    if (!res.ok) { er.innerHTML = (res.errors || []).map(esc).join('<br>'); er.hidden = false; return; }
+    FB = res.feedback; render();
+    if (res.emailOk) toast('Feedback enviado', 'Le avisamos por email a ' + BOOT.nombre + '.');
+    else toast('Feedback guardado', 'Lo va a ver en su pestaña Feedback, pero no se pudo enviar el aviso por email.', 'd');
+  });
+}
+function fbDelete(id) {
+  confirmBox({ k: 'Eliminar mensaje', title: '¿Eliminar este mensaje?', yes: 'Eliminar', danger: true, text: BOOT.nombre + ' deja de verlo. No se puede deshacer.',
+    onYes: function () {
+      return api('feedback_delete', { id: id }).then(function (res) {
+        if (!res.ok) { toast('No se pudo eliminar', (res.errors || []).join(' '), 'd'); return; }
+        FB = res.feedback; closeModal(); render(); toast('Mensaje eliminado', '');
+      });
+    } });
+}
+
 /* ════════ eventos ════════ */
 var root = $('fx');
 root.addEventListener('click', function (ev) {
@@ -1095,6 +1147,8 @@ root.addEventListener('click', function (ev) {
   var a = b.getAttribute('data-act'), v = b.getAttribute('data-v');
   switch (a) {
     case 'tab': go(v); break;
+    case 'fb-send': fbSend(b); break;
+    case 'fb-del': fbDelete(+b.getAttribute('data-id')); break;
     case 'filter': UI.filter = v; saveUI(); render(); break;
     case 'filter-go': UI.filter = v; go('log'); break;
     case 'bal-view': balOpen(v); break;
@@ -1203,7 +1257,7 @@ var dayShown = todayKey();
 document.addEventListener('visibilitychange', function () {
   if (document.hidden || dayShown === todayKey()) return;
   dayShown = todayKey();
-  if (hasPlan() && !NEWACC && UI.tab !== 'plan') render();
+  if (hasPlan() && !NEWACC && UI.tab !== 'plan' && UI.tab !== 'fb') render();
 });
 var rt = null;
 window.addEventListener('resize', function () { clearTimeout(rt); rt = setTimeout(function () { if (hasPlan() && UI.tab === 'panel') { var E = evaluate(); drawCap($('fx-ch-cap'), E); } }, 150); });

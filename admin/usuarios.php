@@ -5,12 +5,15 @@ $admin   = require_superadmin();
 $query   = input('q', '', $_GET);
 $page    = max(1, (int) ($_GET['page'] ?? 1));
 $perPage = 20;
+$days    = in_array((int) ($_GET['dias'] ?? 0), BREACH_DAYS, true) ? (int) $_GET['dias'] : BREACH_DAYS[0];
+$alerts  = breach_alerts($days);
+$broke   = array_column(array_map(static fn($a) => [(int) $a['user']['id'], $a['n']], array_filter($alerts, static fn($a) => $a['answered'] === null)), 1, 0);
 
 [$users, $total] = users_search($query, $page, $perPage);
 $pages = max(1, (int) ceil($total / $perPage));
 $permsByUser = permissions_for_users(array_column($users, 'id'));
 
-$pageUrl = fn (int $p) => url('admin/usuarios.php') . '?' . http_build_query(array_filter(['q' => $query, 'page' => $p > 1 ? $p : null]));
+$pageUrl = fn (int $p) => url('admin/usuarios.php') . '?' . http_build_query(array_filter(['q' => $query, 'page' => $p > 1 ? $p : null, 'dias' => $days !== BREACH_DAYS[0] ? $days : null]));
 
 view('header', ['pageTitle' => 'Usuarios', 'activeNav' => 'usuarios']);
 ?>
@@ -21,6 +24,8 @@ view('header', ['pageTitle' => 'Usuarios', 'activeNav' => 'usuarios']);
     </div>
     <a class="btn btn-pill" href="<?= e(url('admin/usuario_form.php')) ?>"><i class="fa-solid fa-user-plus"></i> Nuevo usuario</a>
 </div>
+
+<?php view('breach_alerts', ['alerts' => $alerts, 'days' => $days, 'full' => true]); ?>
 
 <section class="card">
     <form method="get" class="search-bar">
@@ -62,6 +67,7 @@ view('header', ['pageTitle' => 'Usuarios', 'activeNav' => 'usuarios']);
                             <div class="user-cell">
                                 <span class="avatar avatar-sm"><?= e(initials($u)) ?></span>
                                 <span><?= e(trim($u['nombre'] . ' ' . $u['apellido'])) ?><?= $isSelf ? ' <small class="muted">(vos)</small>' : '' ?></span>
+                                <?php if (isset($broke[(int) $u['id']])): ?><a class="badge badge-red" href="#incumplimientos" title="<?= $broke[(int) $u['id']] ?> operaciones fuera de su plan en los últimos <?= $days ?> días"><i class="fa-solid fa-triangle-exclamation"></i> Incumple</a><?php endif; ?>
                             </div>
                         </td>
                         <td data-label="Email"><?= e($u['email']) ?></td>

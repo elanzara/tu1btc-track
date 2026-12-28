@@ -25,7 +25,9 @@ if ($action === 'impersonate') {
     }
     impersonate_start($admin, $target);
     flash('info', 'Estás viendo la app como ' . trim($target['nombre'] . ' ' . $target['apellido']) . '. Todo lo que hagas queda en su cuenta.');
-    redirect('index.php');
+    // Desde el aviso de incumplimientos: directo a sus operaciones fuera del plan
+    $acc = futures_account_own($id, $_POST['bitacora'] ?? null);
+    redirect($acc ? 'futuros.php?bitacora=' . $acc . '&ver=incumplimientos' : 'index.php');
 }
 if ($action === 'disable_2fa') {
     two_factor_set_enabled($id, false);

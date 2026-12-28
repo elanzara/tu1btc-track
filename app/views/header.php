@@ -10,6 +10,9 @@ $sideMenu = $user ? visible_markets($user) : [];
 $showFeedback = feedback_visible_for($user);
 $fbUnread     = $showFeedback ? feedback_unread_count((int) $user['id']) : 0;
 $fbBadge      = $fbUnread ? '<span class="nav-count" title="' . $fbUnread . ' sin leer">' . ($fbUnread > 9 ? '9+' : $fbUnread) . '</span>' : '';
+// Super admin: usuarios que incumplen su plan y todavía no recibieron feedback.
+$brN     = is_superadmin($user) ? count(breach_alerts_pending()) : 0;
+$brBadge = $brN ? '<span class="nav-count red" title="' . $brN . ' incumpliendo su plan">' . ($brN > 9 ? '9+' : $brN) . '</span>' : '';
 ?>
 <!doctype html>
 <html lang="es">
@@ -57,7 +60,7 @@ $fbBadge      = $fbUnread ? '<span class="nav-count" title="' . $fbUnread . ' si
                     <a class="linknav <?= $activeNav === 'feedback' ? 'active' : '' ?>" href="<?= e(url('feedback.php')) ?>">Feedback<?= $fbBadge ?></a>
                 <?php endif; ?>
                 <?php if (is_superadmin($user)): ?>
-                    <a class="linknav <?= $activeNav === 'usuarios' ? 'active' : '' ?>" href="<?= e(url('admin/usuarios.php')) ?>">Usuarios</a>
+                    <a class="linknav <?= $activeNav === 'usuarios' ? 'active' : '' ?>" href="<?= e(url('admin/usuarios.php')) ?>">Usuarios<?= $brBadge ?></a>
                     <a class="linknav <?= $activeNav === 'setups' ? 'active' : '' ?>" href="<?= e(url('admin/setups.php')) ?>">Setups</a>
                 <?php endif; ?>
             </nav>
@@ -91,7 +94,7 @@ $fbBadge      = $fbUnread ? '<span class="nav-count" title="' . $fbUnread . ' si
                         <?php endif; ?>
                         <?php if (is_superadmin($user)): ?>
                             <a href="<?= e(url('admin/usuarios.php')) ?>" class="user-dropdown-item" role="menuitem">
-                                <i class="fas fa-users-gear"></i><span>Usuarios</span>
+                                <i class="fas fa-users-gear"></i><span>Usuarios</span><?= $brBadge ?>
                             </a>
                             <a href="<?= e(url('admin/setups.php')) ?>" class="user-dropdown-item" role="menuitem">
                                 <i class="fas fa-layer-group"></i><span>Setups</span>
@@ -171,7 +174,7 @@ $fbBadge      = $fbUnread ? '<span class="nav-count" title="' . $fbUnread . ' si
             <?php if (is_superadmin($user)): ?>
                 <span class="side-title side-mobile-only">Administración</span>
                 <a class="side-link side-mobile-only <?= $activeNav === 'usuarios' ? 'active' : '' ?>" href="<?= e(url('admin/usuarios.php')) ?>">
-                    <span class="side-ico"><i class="fa-solid fa-users-gear"></i></span><span>Usuarios</span>
+                    <span class="side-ico"><i class="fa-solid fa-users-gear"></i></span><span>Usuarios</span><?= $brBadge ?>
                 </a>
                 <a class="side-link side-mobile-only <?= $activeNav === 'setups' ? 'active' : '' ?>" href="<?= e(url('admin/setups.php')) ?>">
                     <span class="side-ico"><i class="fa-solid fa-layer-group"></i></span><span>Setups</span>

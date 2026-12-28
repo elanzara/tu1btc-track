@@ -16,6 +16,7 @@ $boot = [
         // versión de las imágenes: cambia cuando se reemplaza alguna, así el navegador no usa la guardada
         'v' => max(array_map('filemtime', glob(APP_ROOT . '/assets/img/compartir/*.*') ?: [__FILE__]))],
     'feedback' => futures_feedback_boot($user),
+    'open'     => ($_GET['ver'] ?? '') === 'incumplimientos' ? 'out' : null,   // desde el aviso del super admin
     'state'    => futures_state((int) $user['id'], futures_account_current((int) $user['id'], $_GET['bitacora'] ?? null)),
 ];
 
@@ -46,6 +47,7 @@ view('header', [
         <section class="fx-view" id="fx-v-log" hidden></section>
         <section class="fx-view" id="fx-v-bal" hidden></section>
         <section class="fx-view" id="fx-v-plan" hidden></section>
+        <section class="fx-view" id="fx-v-fb" hidden></section>
     </main>
 
     <nav class="fx-bnav" id="fx-bnav" aria-label="Secciones" hidden></nav>

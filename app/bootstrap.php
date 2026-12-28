@@ -15,6 +15,7 @@ require APP_ROOT . '/app/markets.php';
 require APP_ROOT . '/app/futures.php';
 require APP_ROOT . '/app/futures_image.php';
 require APP_ROOT . '/app/feedback.php';
+require APP_ROOT . '/app/alerts.php';
 
 date_default_timezone_set(config('app.timezone'));
 
