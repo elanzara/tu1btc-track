@@ -22,7 +22,7 @@ return [
 
     'security' => [
         'session_name'          => 'tu1btc_track_sess',
-        'session_idle_timeout'  => 7200,   // segundos de inactividad antes de cerrar la sesión
+        'session_days'          => 7,      // días que dura la sesión desde que se ingresa
         'login_max_attempts'    => 5,      // intentos fallidos por email...
         'login_max_attempts_ip' => 30,     // ...y por IP
         'login_lockout_minutes' => 15,     // ventana de bloqueo

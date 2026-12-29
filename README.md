@@ -34,7 +34,7 @@ Registro de trades e inversiones (bursátil y crypto). PHP 8.2 + MySQL/MariaDB (
 - Token CSRF en todos los formularios; logout por POST.
 - Cookie de sesión `HttpOnly` + `SameSite=Lax` (y `Secure` bajo HTTPS), regeneración de id al ingresar.
 - Bloqueo por intentos fallidos (5 por email / 30 por IP en 15 minutos).
-- Cierre por inactividad (2 h). Al cambiar la contraseña o desactivar un usuario se cierran sus sesiones abiertas.
+- La sesión dura una semana desde el ingreso (`security.session_days`) y se guarda en `storage/sesiones/`. Al cambiar la contraseña o desactivar un usuario se cierran sus sesiones abiertas.
 - No se puede eliminar/desactivar al propio usuario ni al último super admin activo.
 
 ## Verificación en dos pasos por email

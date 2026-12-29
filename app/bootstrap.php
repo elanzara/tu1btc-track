@@ -35,9 +35,15 @@ if (PHP_SAPI !== 'cli') {
 
     ini_set('session.use_strict_mode', '1');
     ini_set('session.use_only_cookies', '1');
+    if ($sessionDir = session_dir()) {
+        ini_set('session.save_path', $sessionDir);
+        ini_set('session.gc_probability', '1');   // la limpieza de las vencidas queda a cargo de la app
+        ini_set('session.gc_divisor', '200');
+    }
+    ini_set('session.gc_maxlifetime', (string) (session_seconds() + 3600));
     session_name(config('security.session_name'));
     session_set_cookie_params([
-        'lifetime' => 0,
+        'lifetime' => session_seconds(),
         'path'     => rtrim(config('app.base_url'), '/') . '/',
         'secure'   => is_https(),
         'httponly' => true,

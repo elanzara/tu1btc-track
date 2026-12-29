@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 /**
  * Usuario logueado o null. Cierra la sesión si el usuario fue desactivado,
- * si su clave cambió en otra sesión (auth_version) o si superó el tiempo de inactividad.
+ * si su clave cambió en otra sesión (auth_version) o si pasó una semana desde que ingresó.
  */
 function current_user(): ?array
 {
@@ -17,10 +17,9 @@ function current_user(): ?array
         return null;
     }
 
-    $idle = (int) config('security.session_idle_timeout', 7200);
-    if (time() - (int) ($_SESSION['last_activity'] ?? 0) > $idle) {
+    if (time() - (int) ($_SESSION['login_at'] ?? 0) > session_seconds()) {
         logout_user();
-        flash('info', 'Tu sesión expiró por inactividad. Ingresá nuevamente.');
+        flash('info', 'Por seguridad, la sesión se cierra una vez por semana. Ingresá nuevamente.');
         return null;
     }
 
@@ -40,7 +39,6 @@ function current_user(): ?array
         return null;
     }
 
-    $_SESSION['last_activity'] = time();
     return $user = $found;
 }
 
@@ -52,7 +50,6 @@ function current_user_reload(): ?array
         logout_user();
         return null;
     }
-    $_SESSION['last_activity'] = time();
     return $found;
 }
 
@@ -98,7 +95,6 @@ function impersonate_start(array $admin, array $target): void
     $_SESSION['impersonator'] = ['uid' => (int) $admin['id'], 'auth_version' => (int) $admin['auth_version'], 'since' => time()];
     $_SESSION['uid']           = (int) $target['id'];
     $_SESSION['auth_version']  = (int) $target['auth_version'];
-    $_SESSION['last_activity'] = time();
     unset($_SESSION['fx_account'], $_SESSION['_intended']);
     // No se toca ultimo_login_at del usuario: no es un ingreso suyo.
 }
@@ -114,7 +110,6 @@ function impersonate_stop(): int
     session_regenerate_id(true);
     $_SESSION['uid']           = (int) $imp['uid'];
     $_SESSION['auth_version']  = (int) $imp['auth_version'];
-    $_SESSION['last_activity'] = time();
     unset($_SESSION['impersonator'], $_SESSION['fx_account']);
     return $viewed ?: -1;
 }
@@ -152,7 +147,7 @@ function login_user(array $user): void
     session_regenerate_id(true);
     $_SESSION['uid']           = (int) $user['id'];
     $_SESSION['auth_version']  = (int) $user['auth_version'];
-    $_SESSION['last_activity'] = time();
+    $_SESSION['login_at']      = time();
 
     db()->prepare('UPDATE users SET ultimo_login_at = NOW(), ultimo_login_ip = ? WHERE id = ?')
         ->execute([client_ip(), $user['id']]);

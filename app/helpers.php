@@ -52,6 +52,29 @@ function is_post(): bool
     return ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST';
 }
 
+/** Cuánto dura la sesión desde que se ingresa (una semana si config.php no dice otra cosa). */
+function session_seconds(): int
+{
+    return max(1, (int) config('security.session_days', 7)) * 86400;
+}
+
+/**
+ * Carpeta propia para las sesiones (sin acceso web, como todo storage/). En la carpeta general del hosting
+ * las borra su limpieza automática, que no sabe que estas duran una semana. Null si no se puede usar.
+ */
+function session_dir(): ?string
+{
+    $dir = APP_ROOT . '/storage/sesiones';
+    if (!is_dir($dir)) {
+        @mkdir($dir, 0700, true);
+    }
+    // storage/ no se sube con el deploy: la protección se crea acá si falta
+    if (is_dir($dir) && !is_file($dir . '/.htaccess')) {
+        @file_put_contents($dir . '/.htaccess', "Require all denied\n");
+    }
+    return is_dir($dir) && is_writable($dir) ? $dir : null;
+}
+
 function is_https(): bool
 {
     return (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
