@@ -998,13 +998,14 @@ function calcUse() {
 var CONF = null;
 /* ════════ compartir resultados (las tarjetas las dibuja futuros-compartir.js) ════════ */
 var SH = null;   // { id: operación o null = track record, blob, seq }
-var SHO = { theme: 'toro', story: false, prices: true, plan: true, amount: false, period: 'all', name: null };
+var SHO = { theme: 'toro', story: false, prices: true, rr: true, plan: false, amount: false, period: 'all', name: null };
 (function () {
-  try { var o = JSON.parse(localStorage.getItem('fx-share') || '{}'); ['theme', 'story', 'prices', 'plan', 'amount'].forEach(function (k) { if (typeof o[k] === typeof SHO[k]) SHO[k] = o[k]; }); if (o.who === BOOT.nombre && typeof o.name === 'string') SHO.name = o.name; } catch (e) {}
+  try { var o = JSON.parse(localStorage.getItem('fx-share') || '{}'); if (o.v !== 2) delete o.plan;   // antes venía tildado: arranca destildado para todos
+    ['theme', 'story', 'prices', 'rr', 'plan', 'amount'].forEach(function (k) { if (typeof o[k] === typeof SHO[k]) SHO[k] = o[k]; }); if (o.who === BOOT.nombre && typeof o.name === 'string') SHO.name = o.name; } catch (e) {}
   if (SHO.name == null) SHO.name = String(BOOT.nombre || '').split(' ')[0];
   if (!window.FXShare || !FXShare.THEMES.some(function (t) { return t[0] === SHO.theme; })) SHO.theme = 'toro';
 })();
-function shareKeep() { try { localStorage.setItem('fx-share', JSON.stringify({ theme: SHO.theme, story: SHO.story, prices: SHO.prices, plan: SHO.plan, amount: SHO.amount, name: SHO.name, who: BOOT.nombre })); } catch (e) {} }
+function shareKeep() { try { localStorage.setItem('fx-share', JSON.stringify({ v: 2, theme: SHO.theme, story: SHO.story, prices: SHO.prices, rr: SHO.rr, plan: SHO.plan, amount: SHO.amount, name: SHO.name, who: BOOT.nombre })); } catch (e) {} }
 function shareR(x) { return nf(x, 2).replace(/,00$|(,\d)0$/, '$1'); }
 function sharePrice(n) { return Number(n).toLocaleString('es-AR', { maximumFractionDigits: 8 }); }
 function sharePeriods() { var t = todayKey(); return [['all', 'Todo', ''], ['year', 'Este año', t.slice(0, 4)], ['month', 'Este mes', t.slice(0, 7)]]; }
@@ -1016,6 +1017,7 @@ function shareOp(e) {
   var o = { type: 'op', kind: t.pnl < -0.004 ? 'loss' : 'win', flat: Math.abs(t.pnl) <= 0.004, title: t.asset, side: t.side, meta: (t.lev > 0 ? nf(t.lev, t.lev % 1 ? 1 : 0) + 'x  ' : '') + 'Perpetuo',
     big: pcS(roe, 1), cap: t.margin > 0 ? (t.pnl < -0.004 ? '' : 'sobre el margen') : 'sobre la cuenta', amount: SHO.amount && t.pnl >= -0.004 ? usdS(t.pnl) + ' USDT' : '', cols: c, name: SHO.name.trim(),
     date: d.getDate() + ' ' + MES[d.getMonth()] + ' ' + d.getFullYear() + ' · ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) };
+  if (!SHO.rr) return o;
   if (r > 0.004) { o.sub = '1:' + shareR(r); o.subCap = 'riesgo / beneficio'; }
   else if (r < -0.004) { o.sub = '−' + shareR(r) + 'R'; o.subCap = r < -1.02 ? 'más que el riesgo planeado' : r > -0.98 ? 'menos que el riesgo planeado' : 'el riesgo planeado'; }
   return o;
@@ -1024,7 +1026,8 @@ function shareTrack(E) {
   var px = sharePeriods().filter(function (p) { return p[0] === SHO.period; })[0][2], L = E.list.filter(function (e) { return e.date.indexOf(px) === 0; }), s = stats(L), P = periodStats(E, px), n = new Date();
   var a = L[0].date.split('-'), z = L[L.length - 1].date.split('-'), ma = MES[+a[1] - 1], mz = MES[+z[1] - 1];
   var span = a[0] !== z[0] ? ma + ' ' + a[0] + ' a ' + mz + ' ' + z[0] : ma === mz ? mz + ' ' + z[0] : ma + ' a ' + mz + ' ' + z[0], ret = P.ret || 0;
-  var c = [['Operaciones', String(s.n)], ['Win rate', s.wr == null ? '—' : pc(s.wr, 0)], ['R:R real', s.rr == null ? '—' : '1:' + shareR(s.rr)]];
+  var c = [['Operaciones', String(s.n)], ['Win rate', s.wr == null ? '—' : pc(s.wr, 0)]];
+  if (SHO.rr) c.push(['R:R real', s.rr == null ? '—' : '1:' + shareR(s.rr)]);
   if (SHO.plan) c.push(['Plan cumplido', pc(s.cmp, 0)]);
   return { type: 'track', kind: s.pnl < -0.004 ? 'loss' : 'win', flat: Math.abs(s.pnl) <= 0.004, title: 'Mi track record', meta: 'Futuros · ' + span, big: pcS(ret, Math.abs(ret) < 100 ? 2 : 1), cap: 'de rendimiento',
     amount: SHO.amount ? usdS(s.pnl) + ' USDT' : '', cols: c, curve: [L[0].capBefore].concat(L.map(function (e) { return e.capAfter; })), name: SHO.name.trim(), date: n.getDate() + ' ' + MES[n.getMonth()] + ' ' + n.getFullYear() };
@@ -1040,21 +1043,29 @@ function openShare(id) {
   function chk(k, lab) { return '<label class="fx-sh-ck"><input type="checkbox" data-sh="' + k + '"' + (SHO[k] ? ' checked' : '') + '/><span>' + lab + '</span></label>'; }
   function seg(act, L, on) { return '<div class="fx-seg sm" role="group">' + L.map(function (o) { return '<button type="button" class="' + (o[0] === on ? 'on' : '') + '" aria-pressed="' + (o[0] === on) + '" data-act="' + act + '" data-v="' + o[0] + '"' + (o[3] ? ' disabled' : '') + '>' + o[1] + '</button>'; }).join('') + '</div>'; }
   var per = sharePeriods().map(function (p) { return [p[0], p[1], p[2], !E.list.some(function (e) { return e.date.indexOf(p[2]) === 0; })]; });
+  var op = id == null ? null : E.byId[id], hasR = !op || (op.maxRisk > 0 && Math.abs(op.t.pnl / op.maxRisk) > 0.004);   // en break even no hay R:R para mostrar
   $('fx-mbox').classList.add('wide');
   openModal('<div class="fx-sh"><div class="fx-sh-l"><canvas id="fx-sh-cv" width="1080" height="1350" role="img" aria-label="Vista previa de la tarjeta"></canvas></div><div class="fx-sh-r">' +
     '<button type="button" class="fx-x fx-sh-x" data-act="mclose" aria-label="Cerrar">✕</button><span class="fx-k gd">' + (id == null ? 'Track record' : 'Operación #' + pad(E.byId[id].num)) + '</span><h3>Compartí tus <span class="gt">resultados</span></h3>' +
     '<div class="fx-sh-f"><span>Diseño</span><div class="fx-sh-t">' + FXShare.THEMES.map(function (t) { var on = t[0] === SHO.theme; return '<button type="button" class="' + (on ? 'on' : '') + '" aria-pressed="' + on + '" data-act="sh-theme" data-v="' + t[0] + '"><canvas width="216" height="270" data-th="' + t[0] + '" aria-hidden="true"></canvas>' + t[1] + '</button>'; }).join('') + '</div></div>' +
     (id == null ? '<div class="fx-sh-f"><span>Período</span>' + seg('sh-period', per, SHO.period) + '</div>' : '') +
     '<div class="fx-sh-f"><span>Tamaño</span>' + seg('sh-size', [['0', 'Publicación'], ['1', 'Historia']], SHO.story ? '1' : '0') + '</div>' +
-    '<div class="fx-sh-f"><span>Qué mostrar</span><div class="fx-sh-cks">' + (id == null ? '' : chk('prices', 'Precios')) + chk('plan', 'Cumplimiento del plan') + (id != null && E.byId[id].t.pnl < -0.004 ? '' : chk('amount', 'Monto en USDT')) + '</div></div>' +
+    '<div class="fx-sh-f"><span>Qué mostrar</span><div class="fx-sh-cks">' + (id == null ? '' : chk('prices', 'Precios')) + (hasR ? chk('rr', 'R:R') : '') + chk('plan', 'Cumplimiento del plan') + (id != null && E.byId[id].t.pnl < -0.004 ? '' : chk('amount', 'Monto en USDT')) + '</div></div>' +
     '<div class="fx-fld"><label for="fx-sh-name">Nombre en la tarjeta</label><div class="fx-in"><input id="fx-sh-name" data-sh="name" maxlength="30" autocomplete="off" value="' + esc(SHO.name) + '"/></div></div>' +
     '<div class="fx-err" id="fx-sh-err" hidden></div>' +
-    '<div class="fx-mbtns"><button type="button" class="fx-btn ghost sm" data-act="sh-copy" disabled><i class="fa-regular fa-copy"></i>Copiar</button><button type="button" class="fx-btn ' + (shareCan() ? 'ghost ' : '') + 'sm" data-act="sh-down" disabled><i class="fa-solid fa-download"></i>Descargar</button>' +
-    (shareCan() ? '<button type="button" class="fx-btn sm" data-act="sh-send" disabled><i class="fa-solid fa-share-nodes"></i>Compartir</button>' : '') + '</div></div></div>');
+    '<div class="fx-mbtns"><button type="button" class="fx-btn ghost sm" data-act="sh-copy" disabled><i class="fa-regular fa-copy"></i>Copiar</button><button type="button" class="fx-btn ghost sm" data-act="sh-down" disabled><i class="fa-solid fa-download"></i>Descargar</button>' +
+    '<button type="button" class="fx-btn sm fx-sh-send" data-act="sh-send" disabled><i class="fa-solid fa-share-nodes"></i>Compartir</button></div></div></div>');
   drawShare(true);
 }
-// En el celular se puede mandar la imagen directo a otras apps
-function shareCan() { try { return !!(navigator.canShare && window.File && matchMedia('(pointer:coarse)').matches && navigator.canShare({ files: [new File(['x'], 'x.png', { type: 'image/png' })] })); } catch (e) { return false; } }
+// Abre el menú de compartir del celular (WhatsApp, Discord, Instagram…) o de la compu con la imagen ya cargada.
+// Si el navegador no lo permite, la deja copiada para pegarla en el chat.
+function shareSend() {
+  if (!SH || !SH.blob) return;
+  var f = null;
+  try { f = new File([SH.blob], shareName(), { type: 'image/png' }); if (!navigator.share || !navigator.canShare || !navigator.canShare({ files: [f] })) f = null; } catch (e) { f = null; }
+  if (!f) { shareCopy('Pegala en WhatsApp, Discord o donde quieras.'); return; }
+  navigator.share({ files: [f] }).catch(function (e) { if (e && e.name !== 'AbortError') toast('No se pudo compartir', 'Usá Copiar o Descargar.', 'd'); });
+}
 function shareBtns(on) { ['sh-copy', 'sh-down', 'sh-send'].forEach(function (a) { var b = $('fx-mbox').querySelector('[data-act="' + a + '"]'); if (b) b.disabled = !on; }); }
 function drawShare(thumbs) {
   var me = SH, d = shareData(), cv = $('fx-sh-cv'), er = $('fx-sh-err'); if (!me || !d || !cv) return;
@@ -1076,15 +1087,11 @@ function shareDown() {
   a.href = u; a.download = shareName(); document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(u); }, 10000);
   toast('Imagen descargada', 'Ya podés subirla a tus redes.');
 }
-function shareCopy() {
+function shareCopy(msg) {
   if (!SH || !SH.blob) return;
   var no = function () { toast('No se pudo copiar', 'Tu navegador no lo permite. Usá Descargar.', 'd'); };
   if (!navigator.clipboard || !window.ClipboardItem) { no(); return; }
-  navigator.clipboard.write([new ClipboardItem({ 'image/png': SH.blob })]).then(function () { toast('Imagen copiada', 'Pegala donde quieras compartirla.'); }, no);
-}
-function shareSend() {
-  if (!SH || !SH.blob) return;
-  navigator.share({ files: [new File([SH.blob], shareName(), { type: 'image/png' })] }).catch(function (e) { if (e && e.name !== 'AbortError') toast('No se pudo compartir', 'Usá Descargar y subila desde tu galería.', 'd'); });
+  navigator.clipboard.write([new ClipboardItem({ 'image/png': SH.blob })]).then(function () { toast('Imagen copiada', msg || 'Pegala donde quieras compartirla.'); }, no);
 }
 function shareSet(btn, k, v) {
   SHO[k] = v; shareKeep();
