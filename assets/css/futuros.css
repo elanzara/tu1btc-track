@@ -397,11 +397,11 @@ html.dark #fx input[type=datetime-local]{color-scheme:dark}
 #fx .fx-sh-r h3{margin:-8px 0 0}
 #fx .fx-sh-x{position:absolute;top:-8px;right:-8px}
 #fx .fx-sh-f>span{display:block;font-size:13.5px;font-weight:500;color:var(--tx2);margin-bottom:7px}
-#fx .fx-sh-t{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+#fx .fx-sh-t{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 #fx .fx-sh-t button{font-size:12.5px;font-weight:500;color:var(--tx3);text-align:center;border-radius:10px;padding:4px 4px 7px;border:2px solid transparent;transition:.2s}
 #fx .fx-sh-t button:hover{color:var(--tx)}
 #fx .fx-sh-t button.on{border-color:var(--orange);color:var(--tx)}
-#fx .fx-sh-t canvas{display:block;width:100%;height:auto;border-radius:6px;background:#000;margin-bottom:6px}
+#fx .fx-sh-t canvas{display:block;width:100%;height:auto;aspect-ratio:1;object-fit:cover;object-position:top;border-radius:6px;background:#000;margin-bottom:6px}
 #fx .fx-seg button[disabled]{opacity:.4;pointer-events:none}
 #fx .fx-sh-cks{display:flex;flex-wrap:wrap;gap:8px 18px}
 #fx .fx-sh-ck{display:inline-flex;align-items:center;gap:8px;font-size:14px;color:var(--tx);cursor:pointer}

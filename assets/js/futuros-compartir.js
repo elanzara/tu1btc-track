@@ -4,18 +4,22 @@
 (function () {
 'use strict';
 
-var W = 1080, SITE = 'www.tu1btc.com', NOTE = 'Datos cargados por el usuario';
+var W = 1080, SITE = 'www.tu1btc.com';
 var UP = '#34d86f', DN = '#ff6b6b', ORANGE = '#ff9000', TXT = '#ffffff', TXT2 = '#cfc8bd';
-var THEMES = [['toro', 'Toro'], ['luna', 'A la luna'], ['moneda', 'Moneda'], ['oso', 'Oso']];
+var THEMES = [['toro', 'Toro'], ['luna', 'A la luna'], ['oso', 'Oso'], ['leona', 'Leona'], ['trader', 'Trader'], ['moneda', 'Moneda']];
 // Dónde van el logo de la gorra y la moneda sobre cada imagen: [centro x, centro y, ancho, giro en grados].
 // up: cuánto sube la figura en el track record, para que la curva no tape la moneda.
 var ART = {
-  'toro-win': { cap: [783, 214, 208, 0], coin: [767, 781, 84], up: 82 },
+  'toro-win': { cap: [738, 232, 205, -3], coin: [781, 819, 94], up: 120 },
   'toro-loss': { cap: [774, 285, 212, 0], coin: [787, 783, 84], up: 80 },
   'luna-win': { cap: [792, 382, 200, 0], coin: [830, 884, 84], up: 168 },
   'luna-loss': { cap: [772, 296, 212, 0], coin: [790, 824, 84], up: 120 },
   'oso-win': { cap: [767, 229, 212, 0], coin: [745, 832, 92], up: 133 },
-  'oso-loss': { cap: [765, 258, 212, 0], coin: [745, 835, 92], up: 135 }
+  'oso-loss': { cap: [765, 258, 212, 0], coin: [745, 835, 92], up: 135 },
+  'leona-win': { cap: [785, 208, 205, 0], coin: [783, 792, 86], up: 82 },
+  'leona-loss': { cap: [763, 265, 205, 0], coin: [785, 797, 84], up: 125 },
+  'trader-win': { cap: [776, 205, 200, 0], coin: [776, 809, 92], up: 80 },
+  'trader-loss': { cap: [763, 262, 205, 0], coin: [788, 812, 90], up: 125 }
 };
 
 /* ── recursos ── */
@@ -117,7 +121,7 @@ function coinArt(c, d, I, oy, H) {
   c.save(); c.translate(cx, cy); c.rotate(loss ? -0.2 : 0.1); c.drawImage(t, -r, -r); c.restore();
 }
 
-/* ── tarjeta oscura: texto a la izquierda, figura a la derecha (Toro, A la luna, Moneda, Oso) ── */
+/* ── tarjeta oscura: texto a la izquierda, figura a la derecha (todos los diseños) ── */
 function cardDark(c, d, I, theme, H) {
   var track = d.type === 'track', oy = H > 1350 ? 210 : 0, gap = H > 1350 ? 90 : 0, col = d.kind === 'loss' ? DN : d.flat ? TXT : UP;
   c.fillStyle = '#000'; c.fillRect(0, 0, W, H);
@@ -145,7 +149,6 @@ function cardDark(c, d, I, theme, H) {
     if (d.sub) { text(c, d.sub, 64, y + 116, { size: 76, w: 700, color: col, max: 400 }); text(c, d.subCap, 64, y + 162, { size: 28, color: TXT2, max: 400 }); }
   }
   columns(c, d.cols, oy + gap + 1015, { line: 'rgba(243,210,138,.35)', lab: '#b9b0a2', val: TXT });
-  text(c, NOTE, 64, oy + gap + 1168, { size: 20, color: '#8f887c' });
   footer(c, d, oy + gap + 1200, H, { bg: ORANGE, tx: '#1c0f00' });
 }
 
