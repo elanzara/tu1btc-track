@@ -30,6 +30,8 @@ Ver `README.md` para instalación local, estructura de carpetas y seguridad.
   También es una pestaña de Trading futuros, al lado de Mi plan, con el contador de mensajes sin leer.
 - Aviso al super admin de usuarios que incumplen las reglas de su propio plan (`app/alerts.php`, `app/views/breach_alerts.php`), en Inicio y Usuarios.
   Repite en PHP el cálculo de `evaluate()` de `assets/js/futuros.js`: si cambia uno, cambiar el otro. Se da por respondido al enviarle un feedback.
+- App instalable (PWA): `manifest.json`, `sw.js`, `sin-conexion.html`, `assets/js/pwa.js`, `app/views/pwa_*.php`. El service worker solo muestra
+  "Sin conexión": no guarda páginas ni datos. Si cambia `sin-conexion.html` o el ícono, subir el número de `CACHE` en `sw.js`.
 - Pendiente: Spot, La Scaloneta, La Atrevida (preguntar al usuario qué son antes de construirlos).
 
 ### Convenciones

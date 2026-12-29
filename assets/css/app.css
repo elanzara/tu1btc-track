@@ -636,3 +636,30 @@ html.dark .br-card.ok .br-ico { color: #4ade80; }
 .br-acts .btn { white-space: nowrap; }
 .br-more { margin-top: 1rem; font-weight: 500; }
 @media (max-width: 760px) { .br-item { flex-wrap: wrap; } .br-body { flex-basis: calc(100% - 60px); } .br-acts { width: 100%; max-width: none; justify-content: flex-start; } }
+
+/* ---------- App instalable ---------- */
+[hidden].app-install, [hidden].app-card { display: none !important; }
+html { padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
+.app-card { display: flex; align-items: center; gap: 1rem; position: relative; margin-bottom: 1.25rem; }
+.app-card img { flex: none; border-radius: 14px; }
+.app-card-b { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.35; padding-right: 1.5rem; }
+.app-card-x { position: absolute; top: .35rem; right: .35rem; width: 32px; height: 32px; }
+.app-card .btn { flex: none; margin-right: 1.25rem; }
+@media (max-width: 480px) { .app-card { flex-wrap: wrap; } .app-card .btn { width: 100%; margin: 0; } }
+.app-steps {
+    margin: auto; width: min(380px, calc(100vw - 2rem)); padding: 1.5rem; border: 0; border-top: 4px solid var(--orange);
+    border-radius: var(--radius); background: var(--surface); color: var(--text); box-shadow: var(--shadow-lg);
+}
+.app-steps::backdrop { background: rgba(0, 0, 0, .6); }
+.app-steps ol { margin: 1rem 0; padding-left: 1.3rem; display: flex; flex-direction: column; gap: .7rem; }
+.app-steps ol i { color: var(--orange); }
+.app-steps .btn { width: 100%; margin-top: 1rem; }
+/* En celular la barra de arriba entra en un solo renglón */
+@media (max-width: 480px) {
+    .nav-inner { gap: .4rem; }
+    .nav-actions { gap: .15rem; }
+    .divisor-nav { display: none; }
+    .navbar .brand-logo { height: 24px; }
+    .user-menu-trigger { padding-right: .25rem; }
+}
+@media (max-width: 370px) { .brand-tag { display: none; } }

@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="es">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#121212">
+    <title>Sin conexión · TU1BTC Track</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; }
+        body { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; text-align: center; background: #121212; color: #f3f4f6; font-family: Rubik, system-ui, sans-serif; line-height: 1.5; }
+        img { width: 112px; height: 112px; border-radius: 26px; margin-bottom: 10px; }
+        h1 { font-size: 26px; }
+        p { color: #9ca3af; max-width: 320px; }
+        button { margin-top: 12px; border: 0; border-radius: 50px; background: #ff9000; color: #fff; font: inherit; font-weight: 600; padding: 12px 30px; cursor: pointer; }
+    </style>
+</head>
+<body>
+    <img src="/tu1btc-track/assets/img/app/icono-192.png" alt="" id="ico">
+    <h1>Sin conexión</h1>
+    <p>No pudimos conectarnos. Revisá tu internet: cuando vuelva, la app se abre sola.</p>
+    <button type="button" id="retry">Reintentar</button>
+    <script>
+        // Se vuelve a pedir la misma página (sin reenviar formularios).
+        function retry() { location.replace(location.pathname + location.search); }
+        document.getElementById('retry').addEventListener('click', retry);
+        // "online" avisa que hay red, no que ya haya internet: se prueba cada 4 segundos hasta que el sitio responda.
+        function probe() {
+            if (document.hidden) return;
+            fetch('/tu1btc-track/manifest.json', { method: 'HEAD', cache: 'no-store' }).then(function (r) { if (r.ok) retry(); }).catch(function () {});
+        }
+        window.addEventListener('online', probe);
+        document.addEventListener('visibilitychange', probe);
+        setInterval(probe, 4000);
+    </script>
+</body>
+</html>

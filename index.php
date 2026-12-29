@@ -18,6 +18,8 @@ view('header', ['pageTitle' => 'Inicio', 'activeNav' => 'inicio']);
     <p class="muted">Este es tu panel para registrar y seguir tus inversiones.</p>
 </section>
 
+<?php view('pwa_install'); ?>
+
 <?php if (feedback_visible_for($user) && ($fb = feedback_latest_unread((int) $user['id']))): $fbN = feedback_unread_count((int) $user['id']); ?>
     <a class="card fb-card" href="<?= e(url('feedback.php')) ?>">
         <span class="fb-card-ico"><i class="fa-regular fa-comments"></i></span>

@@ -10,5 +10,6 @@
 </div>
 
 <script src="<?= e(asset_v('js/app.js')) ?>"></script>
+<script src="<?= e(asset_v('js/pwa.js')) ?>"></script>
 </body>
 </html>

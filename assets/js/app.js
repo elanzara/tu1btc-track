@@ -13,6 +13,7 @@
     themeBtn?.addEventListener('click', () => {
         root.classList.toggle('dark');
         try { localStorage.setItem('theme', root.classList.contains('dark') ? 'dark' : 'light'); } catch (e) {}
+        document.getElementById('theme-color')?.setAttribute('content', root.classList.contains('dark') ? '#1e1e1e' : '#ffffff');
         syncThemeIcon();
     });
 

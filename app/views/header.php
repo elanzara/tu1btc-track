@@ -18,7 +18,7 @@ $brBadge = $brN ? '<span class="nav-count red" title="' . $brN . ' incumpliendo 
 <html lang="es">
 <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <title><?= e(($pageTitle ?? '') !== '' ? $pageTitle . ' · ' . config('app.name') : config('app.name')) ?></title>
     <link rel="icon" type="image/png" href="<?= e(asset('img/favicon.png')) ?>">
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -30,6 +30,7 @@ $brBadge = $brN ? '<span class="nav-count red" title="' . $brN . ' incumpliendo 
         <link rel="stylesheet" href="<?= e($css) ?>">
     <?php endforeach; ?>
     <script>try{if(localStorage.getItem('theme')==='dark')document.documentElement.classList.add('dark')}catch(e){}</script>
+    <?php view('pwa_head'); ?>
 </head>
 <body<?= !empty($bodyClass) ? ' class="' . e($bodyClass) . '"' : '' ?>>
 <header class="navbar">
@@ -100,6 +101,9 @@ $brBadge = $brN ? '<span class="nav-count red" title="' . $brN . ' incumpliendo 
                                 <i class="fas fa-layer-group"></i><span>Setups</span>
                             </a>
                         <?php endif; ?>
+                        <button type="button" class="user-dropdown-item app-install" role="menuitem" data-app-install hidden>
+                            <i class="fa-solid fa-mobile-screen"></i><span>Instalar app</span>
+                        </button>
                         <div class="user-dropdown-divider"></div>
                         <form method="post" action="<?= e(url('logout.php')) ?>">
                             <?= csrf_field() ?>
@@ -180,6 +184,9 @@ $brBadge = $brN ? '<span class="nav-count red" title="' . $brN . ' incumpliendo 
                     <span class="side-ico"><i class="fa-solid fa-layer-group"></i></span><span>Setups</span>
                 </a>
             <?php endif; ?>
+            <button type="button" class="side-link app-install" data-app-install hidden>
+                <span class="side-ico"><i class="fa-solid fa-mobile-screen"></i></span><span>Instalar app</span>
+            </button>
         </nav>
     </aside>
 <?php endif; ?>
