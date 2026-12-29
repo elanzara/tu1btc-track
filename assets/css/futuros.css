@@ -345,7 +345,6 @@ html.dark #fx input[type=datetime-local]{color-scheme:dark}
 #fx .fx-chero{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 #fx .fx-chero div{background:var(--orange-soft);border-radius:12px;padding:12px 14px;min-width:0}
 #fx .fx-chero div.main{grid-column:1/-1;border:2px solid var(--orange);background:var(--surface)}
-#fx .fx-chero div:last-child{grid-column:1/-1}
 #fx .fx-chero small{display:block;font-size:11.5px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--tx3)}
 #fx .fx-chero b{display:block;font-size:20px;font-weight:700;font-variant-numeric:tabular-nums;margin-top:2px}
 #fx .fx-chero div.main b{font-size:32px;color:var(--orange)}

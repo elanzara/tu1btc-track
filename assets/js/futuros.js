@@ -964,7 +964,6 @@ function calcLive() {
       '<div><small>Margen a usar</small><b>' + nf(r.mg, 2) + '</b><span>USDT · ' + pc(r.mg / r.b.cap * 100, 1) + ' del capital</span></div>' +
       '<div><small>Dirección</small><b><em class="fx-side ' + (r.side === 'LONG' ? 'L' : 'S') + '">' + r.side + '</em></b><span>Stop ' + (r.side === 'LONG' ? 'debajo' : 'encima') + ' de la entrada</span></div>' +
       '<div><small>Distancia al stop</small><b>' + pc(r.dist * 100, 2) + '</b><span>' + fp(r.en) + ' → ' + fp(r.sl) + '</span></div>' +
-      '<div><small>Tamaño de la posición</small><b>' + nf(r.posUse, 2) + '</b><span>USDT · margen × palanca</span></div>' +
       '<div><small>Pérdida total si toca el stop</small><b class="dn">−' + nf(r.loss, 2) + '</b><span>USDT · ' + pc(r.loss / r.b.cap * 100, 2) + ' del capital' + (r.fees > 0 ? ' · incluye ' + nf(r.fees, 2) + ' de comisiones' : '') + '</span></div></div>' +
       kv('Pérdida por precio', nf(r2(r.loss - r.fees), 2) + ' USDT') +
       kv('Comisiones (entrada + salida)', nf(r.fees, 2) + ' USDT') +
