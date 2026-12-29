@@ -5,6 +5,7 @@ define('APP_ROOT', dirname(__DIR__));
 
 require APP_ROOT . '/vendor/autoload.php';
 require APP_ROOT . '/app/helpers.php';
+require APP_ROOT . '/app/session.php';
 require APP_ROOT . '/app/db.php';
 require APP_ROOT . '/app/csrf.php';
 require APP_ROOT . '/app/users.php';
@@ -35,8 +36,8 @@ if (PHP_SAPI !== 'cli') {
 
     ini_set('session.use_strict_mode', '1');
     ini_set('session.use_only_cookies', '1');
-    if ($sessionDir = session_dir()) {
-        ini_set('session.save_path', $sessionDir);
+    if (ini_get('session.save_handler') === 'files' && ($sessionDir = session_dir())) {
+        session_set_save_handler(new AppSessionHandler($sessionDir), true);
         ini_set('session.gc_probability', '1');   // la limpieza de las vencidas queda a cargo de la app
         ini_set('session.gc_divisor', '200');
     }

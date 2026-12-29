@@ -38,6 +38,7 @@ if (is_post()) {
     $error = $result['error'];
 }
 
+// Mensajes pendientes (sesión vencida, cierre de sesión, etc.)
 $flashes = take_flashes();
 view('auth_header', ['pageTitle' => 'Iniciar sesión']);
 ?>
