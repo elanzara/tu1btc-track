@@ -998,14 +998,14 @@ function calcUse() {
 var CONF = null;
 /* ════════ compartir resultados (las tarjetas las dibuja futuros-compartir.js) ════════ */
 var SH = null;   // { id: operación o null = track record, blob, seq }
-var SHO = { theme: 'toro', story: false, prices: true, rr: true, plan: false, amount: false, period: 'all', name: null };
+var SHO = { theme: 'toro', prices: true, rr: true, plan: false, amount: false, period: 'all', name: null };
 (function () {
   try { var o = JSON.parse(localStorage.getItem('fx-share') || '{}'); if (o.v !== 2) delete o.plan;   // antes venía tildado: arranca destildado para todos
-    ['theme', 'story', 'prices', 'rr', 'plan', 'amount'].forEach(function (k) { if (typeof o[k] === typeof SHO[k]) SHO[k] = o[k]; }); if (o.who === BOOT.nombre && typeof o.name === 'string') SHO.name = o.name; } catch (e) {}
+    ['theme', 'prices', 'rr', 'plan', 'amount'].forEach(function (k) { if (typeof o[k] === typeof SHO[k]) SHO[k] = o[k]; }); if (o.who === BOOT.nombre && typeof o.name === 'string') SHO.name = o.name; } catch (e) {}
   if (SHO.name == null) SHO.name = String(BOOT.nombre || '').split(' ')[0];
   if (!window.FXShare || !FXShare.THEMES.some(function (t) { return t[0] === SHO.theme; })) SHO.theme = 'toro';
 })();
-function shareKeep() { try { localStorage.setItem('fx-share', JSON.stringify({ v: 2, theme: SHO.theme, story: SHO.story, prices: SHO.prices, rr: SHO.rr, plan: SHO.plan, amount: SHO.amount, name: SHO.name, who: BOOT.nombre })); } catch (e) {} }
+function shareKeep() { try { localStorage.setItem('fx-share', JSON.stringify({ v: 2, theme: SHO.theme, prices: SHO.prices, rr: SHO.rr, plan: SHO.plan, amount: SHO.amount, name: SHO.name, who: BOOT.nombre })); } catch (e) {} }
 function shareR(x) { return nf(x, 2).replace(/,00$|(,\d)0$/, '$1'); }
 function sharePrice(n) { return Number(n).toLocaleString('es-AR', { maximumFractionDigits: 8 }); }
 function sharePeriods() { var t = todayKey(); return [['all', 'Todo', ''], ['year', 'Este año', t.slice(0, 4)], ['month', 'Este mes', t.slice(0, 7)]]; }
@@ -1049,7 +1049,6 @@ function openShare(id) {
     '<button type="button" class="fx-x fx-sh-x" data-act="mclose" aria-label="Cerrar">✕</button><span class="fx-k gd">' + (id == null ? 'Track record' : 'Operación #' + pad(E.byId[id].num)) + '</span><h3>Compartí tus <span class="gt">resultados</span></h3>' +
     '<div class="fx-sh-f"><span>Diseño</span><div class="fx-sh-t">' + FXShare.THEMES.map(function (t) { var on = t[0] === SHO.theme; return '<button type="button" class="' + (on ? 'on' : '') + '" aria-pressed="' + on + '" data-act="sh-theme" data-v="' + t[0] + '"><canvas width="216" height="270" data-th="' + t[0] + '" aria-hidden="true"></canvas>' + t[1] + '</button>'; }).join('') + '</div></div>' +
     (id == null ? '<div class="fx-sh-f"><span>Período</span>' + seg('sh-period', per, SHO.period) + '</div>' : '') +
-    '<div class="fx-sh-f"><span>Tamaño</span>' + seg('sh-size', [['0', 'Publicación'], ['1', 'Historia']], SHO.story ? '1' : '0') + '</div>' +
     '<div class="fx-sh-f"><span>Qué mostrar</span><div class="fx-sh-cks">' + (id == null ? '' : chk('prices', 'Precios')) + (hasR ? chk('rr', 'R:R') : '') + chk('plan', 'Cumplimiento del plan') + (id != null && E.byId[id].t.pnl < -0.004 ? '' : chk('amount', 'Monto en USDT')) + '</div></div>' +
     '<div class="fx-fld"><label for="fx-sh-name">Nombre en la tarjeta</label><div class="fx-in"><input id="fx-sh-name" data-sh="name" maxlength="30" autocomplete="off" value="' + esc(SHO.name) + '"/></div></div>' +
     '<div class="fx-err" id="fx-sh-err" hidden></div>' +
@@ -1071,7 +1070,7 @@ function drawShare(thumbs) {
   var me = SH, d = shareData(), cv = $('fx-sh-cv'), er = $('fx-sh-err'); if (!me || !d || !cv) return;
   var seq = ++me.seq, stale = function () { return SH !== me || me.seq !== seq; };
   me.blob = null; shareBtns(false);
-  FXShare.draw(cv, d, { theme: SHO.theme, story: SHO.story, stale: stale }).then(function (ok) {
+  FXShare.draw(cv, d, { theme: SHO.theme, stale: stale }).then(function (ok) {
     if (!ok) return; er.hidden = true;
     cv.toBlob(function (b) { if (stale() || !b) return; me.blob = b; shareBtns(true); }, 'image/png');
   }).catch(function () { if (stale()) return; er.textContent = 'No se pudo armar la imagen. Revisá tu conexión y elegí el diseño de nuevo.'; er.hidden = false; });
@@ -1224,7 +1223,6 @@ root.addEventListener('click', function (ev) {
     case 'mclose': closeModal(); break;
     case 'share': openShare(b.hasAttribute('data-id') ? +b.getAttribute('data-id') : null); break;
     case 'sh-theme': shareSet(b, 'theme', v); break;
-    case 'sh-size': shareSet(b, 'story', v === '1'); break;
     case 'sh-period': shareSet(b, 'period', v); break;
     case 'sh-down': shareDown(); break;
     case 'sh-copy': shareCopy(); break;
