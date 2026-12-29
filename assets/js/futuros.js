@@ -680,6 +680,7 @@ function openTrade(id) {
     D = { id: null, num: null, dt: dtLocal(Date.now()), asset: last ? last.asset : CFG.activos[0], side: '', capRef: String(E.capital).replace('.', ','), margin: '', lev: last ? String(last.lev).replace('.', ',') : '',
       entry: '', sl: '', result: '', pnl: '', risk: '', plan: null, broken: [], setups: [], notes: '', created: null, charts: [], chartsMod: false };
   }
+  D.risk0 = D.risk; D.riskKey0 = D.id ? riskKey() : '';
   var dr = $('fx-dr'); dr.hidden = false; $('fx-db').scrollTop = 0; drawForm(); syncLock();
   requestAnimationFrame(function () { requestAnimationFrame(function () { dr.classList.add('on'); }); });
 }
@@ -713,12 +714,12 @@ function drawForm() {
     '<div class="fx-f2">' + fld('Precio de entrada', tin('entry', 'inputmode="decimal" placeholder="Ej: 95000"', 'USDT'), 'tf-entry', '<span id="fx-enh"></span>') +
     fld('Stop loss', tin('sl', 'inputmode="decimal" placeholder="Ej: 94000"', 'USDT'), 'tf-sl', '<span id="fx-slh"></span>') + '</div>' +
     '<div class="fx-calc" id="fx-dir" aria-live="polite"></div></div>';
-  h += '<div class="fx-dsec"><h4><i>2</i>Tamaño y volumen</h4>' +
-    '<div class="fx-f3">' + fld('Capital de referencia', tin('capRef', 'disabled', 'USDT'), 'tf-capRef', D.id ? 'Tu capital al registrarla.' : 'Tu capital actual.') + fld('Margen utilizado', tin('margin', 'inputmode="decimal"', 'USDT'), 'tf-margin') + fld('Apalancamiento', tin('lev', 'inputmode="decimal"', 'x'), 'tf-lev') + '</div>' +
-    '<div class="fx-calc" id="fx-calc"></div></div>';
-  h += '<div class="fx-dsec"><h4><i>3</i>Resultado y riesgo</h4>' + segT('result', [['WIN', 'Win', 'u'], ['LOSS', 'Loss', 'd'], ['BE', 'Break even', '']]) +
-    '<div class="fx-f2">' + fld('P&amp;L en USDT', '<div class="fx-in"><span class="' + (D.result === 'WIN' ? 'up' : D.result === 'LOSS' ? 'dn' : '') + '">' + sg + '</span><input id="tf-pnl" data-tf="pnl" inputmode="decimal" autocomplete="off" value="' + esc(D.pnl) + '"/><span>USDT</span></div>', 'tf-pnl', D.result === 'BE' ? 'En break even escribí el resultado neto (comisiones), puede ser negativo.' : 'Escribí solo la cifra: el signo lo pone el resultado.') +
-    fld('Riesgo asumido', tin('risk', 'inputmode="decimal"' + (D.id ? '' : ' placeholder="Sugerido: ' + nf(nextRisk().amt, 2) + '"'), 'USDT'), 'tf-risk', '<span id="fx-riskh"></span>') + '</div>' +    '<div id="fx-alerts" aria-live="polite"></div></div>';
+  h += '<div class="fx-dsec"><h4><i>2</i>Tamaño y riesgo</h4>' +
+    '<div class="fx-f3">' + fld('Capital de referencia', tin('capRef', 'disabled', 'USDT'), 'tf-capRef', D.id ? 'Tu capital al registrarla.' : 'Tu capital actual.') + fld('Margen utilizado', tin('margin', 'inputmode="decimal"', 'USDT'), 'tf-margin', '<span id="fx-mgh"></span>') + fld('Apalancamiento', tin('lev', 'inputmode="decimal"', 'x'), 'tf-lev') + '</div>' +
+    '<div class="fx-calc" id="fx-calc" aria-live="polite"></div></div>';
+  h += '<div class="fx-dsec"><h4><i>3</i>Resultado</h4>' + segT('result', [['WIN', 'Win', 'u'], ['LOSS', 'Loss', 'd'], ['BE', 'Break even', '']]) +
+    fld('P&amp;L en USDT', '<div class="fx-in"><span class="' + (D.result === 'WIN' ? 'up' : D.result === 'LOSS' ? 'dn' : '') + '">' + sg + '</span><input id="tf-pnl" data-tf="pnl" inputmode="decimal" autocomplete="off" value="' + esc(D.pnl) + '"/><span>USDT</span></div>', 'tf-pnl', D.result === 'BE' ? 'En break even escribí el resultado neto (comisiones), puede ser negativo.' : 'Escribí solo la cifra: el signo lo pone el resultado.') +
+    '<div id="fx-alerts" aria-live="polite"></div></div>';
   var why = setupsHTML() + chartHTML();   // vacío mientras no haya setups ni imágenes disponibles
   if (why) h += '<div class="fx-dsec"><h4><i>4</i>Por qué la tomaste</h4>' + why + '</div>';
   h += '<div class="fx-dsec"><h4><i>' + (why ? 5 : 4) + '</i>Cumplimiento del plan</h4>' + fld('¿Cumpliste tu plan en esta operación?', segT('plan', [['1', 'Sí', 'u'], ['0', 'No', 'd']])) +
@@ -793,7 +794,18 @@ function openShot(i) {
 }
 function closeShot() { var el = $('fx-lb'); if (el) el.remove(); }
 
+// Riesgo asumido: lo que se pierde en total si toca el stop (precio + comisiones de entrada y salida), igual que en la calculadora.
+// No se escribe: sale de entrada, stop, margen y palanca. Al editar, si esos datos no cambiaron queda el que ya tenía guardado.
+function riskKey() { return [numP(D.entry), numP(D.sl), num(D.margin), num(D.lev)].join('|'); }
+function syncRisk() {
+  if (D.id && D.riskKey0 === riskKey()) { D.risk = D.risk0; return; }
+  var en = numP(D.entry), sl = numP(D.sl), vol = tradeVol({ margin: num(D.margin), lev: num(D.lev) });
+  if (en > 0 && sl > 0 && en !== sl && vol > 0) D.risk = dec(r2(vol * (Math.abs(en - sl) / en + feeRate(en, sl, numP(feeSaved())))));
+  else D.risk = D.noPx && (blank(D.entry) || blank(D.sl)) ? D.risk0 : '';   // operaciones viejas sin precios
+}
 function draftTrade() {
+  syncRisk();
+
   var ts = new Date(D.dt).getTime(), sg = D.result === 'WIN' ? 1 : D.result === 'LOSS' ? -1 : 0, a = num(D.pnl);
   return { id: D.id || -1, ts: isFinite(ts) ? ts : Date.now(), dt: String(D.dt || dtLocal(Date.now())), asset: String(D.asset || '').trim().toUpperCase(), side: D.side, capRef: num(D.capRef) || 0,
     margin: num(D.margin) || 0, lev: num(D.lev) || 0, result: D.result,
@@ -803,25 +815,23 @@ function draftTrade() {
 function liveForm() {
   if (!D) return;
   syncSide();
-  var t = draftTrade(), vol = tradeVol(t), c = $('fx-calc');
-  if (c) c.innerHTML = '<span>Volumen nocional: <b>' + (vol ? nf(vol, 2) + ' USDT' : '—') + '</b></span>' + (t.capRef > 0 && t.margin > 0 ? '<span>Margen: <b>' + pc(t.margin / t.capRef * 100, 1) + '</b> del capital</span>' : '') +
-    '<small>Se calcula solo: margen × apalancamiento.</small>';
-  var pv = planAt(t.ts), ref = t.capRef > 0 ? t.capRef : 0, max = ref * pv.riskPct / 100, rh = $('fx-riskh');
-  // Stop loss: distancia a la entrada y pérdida total que implica (volumen nocional × distancia + comisiones), igual que la calculadora
-  var en = numP(D.entry), sl = numP(D.sl), slh = $('fx-slh'), slRisk = 0, slTxt = '';
-  if (en > 0 && sl > 0) {
-    var dist = Math.abs(en - sl) / en * 100;
-    slTxt = D.side ? 'A <b>' + pc(dist, 2) + '</b> de la entrada' : '<span class="dn">No puede ser igual a la entrada.</span>';
-    if (D.side && vol > 0) { slRisk = r2(vol * (dist / 100 + feeRate(en, sl, numP(feeSaved())))); slTxt += ' · arriesga <b>' + nf(slRisk, 2) + ' USDT</b> con comisiones'; }
+  var t = draftTrade(), c = $('fx-calc'), mgh = $('fx-mgh'), pv = planAt(t.ts), ref = t.capRef > 0 ? t.capRef : 0, max = ref * pv.riskPct / 100;
+  if (mgh) mgh.innerHTML = ref && t.margin > 0 ? '<b>' + pc(t.margin / ref * 100, 1) + '</b> del capital' : '';
+  if (c) {
+    var kept = D.id && D.riskKey0 === riskKey(), noPx = D.noPx && (blank(D.entry) || blank(D.sl));
+    c.innerHTML = '<span>Riesgo asumido: <b' + (ref && t.riskUsd > max * (1 + CFG.tolerancia) + 0.005 ? ' class="dn"' : '') + '>' + (t.riskUsd > 0 ? nf(t.riskUsd, 2) + ' USDT' : '—') + '</b>' + (ref && t.riskUsd > 0 ? ' (' + pc(t.riskUsd / ref * 100, 2) + ' del capital)' : '') + '</span>' +
+      (ref ? '<span>Máximo del plan: <b>' + nf(max, 2) + ' USDT</b> (' + pc(pv.riskPct, 2) + ')</span>' : '') +
+      '<small>' + (noPx ? 'Es el que quedó guardado. Para recalcularlo, completá la entrada y el stop.' : kept ? 'Es el que quedó guardado. Se recalcula si cambiás la entrada, el stop, el margen o la palanca.' : 'Se calcula solo: es lo que perdés en total si toca el stop, con comisiones incluidas (' + esc(feeSaved()) + '% por lado, la de la calculadora).') + '</small>';
   }
+  // Distancia del stop a la entrada
+  var en = numP(D.entry), sl = numP(D.sl), slh = $('fx-slh'), slTxt = '';
+  if (en > 0 && sl > 0) slTxt = D.side ? 'A <b>' + pc(Math.abs(en - sl) / en * 100, 2) + '</b> de la entrada' : '<span class="dn">No puede ser igual a la entrada.</span>';
   var dir = $('fx-dir');
   if (dir) dir.innerHTML = D.side ? '<span>Dirección: <em class="fx-side ' + (D.side === 'LONG' ? 'L' : 'S') + '">' + D.side + '</em></span><small>' + (en > 0 && sl > 0 ? 'Se calcula sola: el stop está por ' + (D.side === 'LONG' ? 'debajo' : 'encima') + ' de la entrada.' : 'La que ya tenía esta operación, que se cargó sin estos precios. Completalos si los tenés.') + '</small>'
     : '<span>Dirección: <b>—</b></span><small>Se calcula sola con la entrada y el stop: por debajo es Long, por encima es Short.</small>';
   var enh = $('fx-enh'), slN = priceHint(D.sl);
   if (enh) enh.innerHTML = priceHint(D.entry);
   if (slh) slh.innerHTML = slTxt + (slN ? (slTxt ? '<br>' : '') + slN : '');
-  if (rh) rh.innerHTML = (ref ? (t.riskUsd > 0 ? '<b>' + pc(t.riskUsd / ref * 100, 2) + '</b> del capital · ' : '') + 'máximo del plan: <b>' + nf(max, 2) + ' USDT</b> (' + pc(pv.riskPct, 2) + ')' : 'Escribí tu capital de referencia.') +
-    (slRisk > 0 && Math.abs(slRisk - t.riskUsd) > 0.011 ? '<br>Según tu stop: <b>' + nf(slRisk, 2) + ' USDT</b> · <button type="button" class="fx-link" data-act="use-slrisk" data-v="' + slRisk + '">usar este valor</button>' : '');
   var al = [];
   if (D.side && D.result) {
     var E = evaluate(t), e = E.byId[t.id];
@@ -851,8 +861,9 @@ function tradeErrors(t) {
   if (!D.result) e.push('Elegí el resultado: Win, Loss o Break even.');
   else if (D.result !== 'BE' && !(Math.abs(a) > 0)) e.push('Escribí el P&L en USDT (mayor que 0).');
   else if (D.result === 'BE' && D.pnl !== '' && !isFinite(a)) e.push('El P&L del break even debe ser un número.');
-  if (!(rk > 0)) e.push('Escribí el riesgo asumido en USDT (mayor que 0).');
-  else if (cr > 0 && rk > cr) e.push('El riesgo no puede superar tu capital de referencia.');
+  // Si falta un dato para calcular el riesgo, ya se avisó arriba
+  if (!(rk > 0) && !e.length) e.push('El riesgo da menos de 0,01 USDT. Revisá el margen, la palanca y el stop.');
+  if (cr > 0 && rk > cr) e.push('Con ese margen, palanca y stop el riesgo supera tu capital de referencia. Revisá los datos.');
   if (D.result === 'LOSS' && cr > 0 && Math.abs(a) > cr) e.push('La pérdida no puede ser mayor que tu capital de referencia.');
   if (!D.setups.length && !D.noSetup && S.setups.some(function (s) { return s.active; })) e.push('Elegí el setup de la operación.');
   if (D.imgBusy) e.push('Esperá a que terminen de cargar las imágenes.');
@@ -871,7 +882,7 @@ function saveTrade(btn) {
       if (!res.ok) { showErr(res.errors || ['No se pudo guardar.']); return; }
       closeTrade(); render();
       var e = evaluate().byId[res.id];
-      if (e) toast('Operación #' + pad(e.num) + (isNew ? ' registrada' : ' actualizada'), usdS(e.t.pnl) + ' USDT · ' + nf(e.vol, 0) + ' USDT de volumen · ' + (e.inPlan ? 'dentro del plan' : 'fuera del plan'), e.inPlan ? '' : 'd');
+      if (e) toast('Operación #' + pad(e.num) + (isNew ? ' registrada' : ' actualizada'), usdS(e.t.pnl) + ' USDT · ' + (e.inPlan ? 'dentro del plan' : 'fuera del plan'), e.inPlan ? '' : 'd');
     });
 }
 function delTrade() {
@@ -979,7 +990,7 @@ function calcLive() {
 function calcUse() {
   var r = calcRead(); if (!r.side || r.errs.length) return;
   closeCalc(); openTrade(null);
-  D.entry = decP(r.en); D.sl = decP(r.sl); D.margin = dec(r2(r.mg)); D.lev = String(r.lev); D.risk = dec(r.loss);
+  D.entry = decP(r.en); D.sl = decP(r.sl); D.margin = dec(r2(r.mg)); D.lev = String(r.lev);
   drawForm();
 }
 
@@ -1179,7 +1190,6 @@ root.addEventListener('click', function (ev) {
     case 'calc': openCalc(); break;
     case 'cclose': closeCalc(); break;
     case 'calc-use': calcUse(); break;
-    case 'use-slrisk': D.risk = dec(v); drawForm(); break;
     case 'img-pick': var fi = $('fx-file'); if (fi) { fi.value = ''; fi.click(); } break;
     case 'img-del': D.charts.splice(+v, 1); D.chartsMod = true; D.imgErr = ''; drawForm(); break;
     case 'shot': openShot(+v); break;
