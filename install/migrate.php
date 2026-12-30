@@ -37,6 +37,9 @@ $columns = [
     'futures_plans' => [
         'account_id'  => 'INT UNSIGNED NULL AFTER user_id',
     ],
+    'futures_setups' => [
+        'sort_order'  => 'INT NOT NULL DEFAULT 0 AFTER active',
+    ],
 ];
 $check = db()->prepare('SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?');
 foreach ($columns as $table => $defs) {

@@ -105,6 +105,7 @@ CREATE TABLE IF NOT EXISTS futures_setups (
     id         INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     name       VARCHAR(40)  NOT NULL,
     active     TINYINT(1)   NOT NULL DEFAULT 1,   -- 0 = no se ofrece en operaciones nuevas
+    sort_order INT          NOT NULL DEFAULT 0,   -- orden manual que define el super admin (menor primero)
     created_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     UNIQUE KEY uq_fs_name (name)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

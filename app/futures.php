@@ -85,7 +85,7 @@ function futures_setups(): array
         'id'     => (int) $s['id'],
         'name'   => $s['name'],
         'active' => (bool) $s['active'],
-    ], db()->query('SELECT id, name, active FROM futures_setups ORDER BY LOWER(name)')->fetchAll());
+    ], db()->query('SELECT id, name, active FROM futures_setups ORDER BY sort_order, LOWER(name)')->fetchAll());
 }
 
 /** Cantidad de operaciones que usan cada setup: [id => cantidad]. */
@@ -118,9 +118,32 @@ function futures_setup_save(?int $id, string $name): ?string
     if ($id) {
         db()->prepare('UPDATE futures_setups SET name = ? WHERE id = ?')->execute([$name, $id]);
     } else {
-        db()->prepare('INSERT INTO futures_setups (name) VALUES (?)')->execute([$name]);
+        // Un setup nuevo se agrega al final del orden actual.
+        $max = (int) db()->query('SELECT COALESCE(MAX(sort_order), 0) FROM futures_setups')->fetchColumn();
+        db()->prepare('INSERT INTO futures_setups (name, sort_order) VALUES (?, ?)')->execute([$name, $max + 1]);
     }
     return null;
+}
+
+/** Guarda el orden de los setups según la secuencia de ids recibida (los que no estén se dejan como están). */
+function futures_setups_reorder(array $ids): void
+{
+    $pdo  = db();
+    $stmt = $pdo->prepare('UPDATE futures_setups SET sort_order = ? WHERE id = ?');
+    $pos  = 0;
+    $pdo->beginTransaction();
+    try {
+        foreach ($ids as $id) {
+            $id = (int) $id;
+            if ($id > 0) {
+                $stmt->execute([$pos++, $id]);
+            }
+        }
+        $pdo->commit();
+    } catch (\Throwable $e) {
+        $pdo->rollBack();
+        throw $e;
+    }
 }
 
 /* ── capturas del gráfico de cada operación (storage/trades, solo se ven por futuros_imagen.php) ──

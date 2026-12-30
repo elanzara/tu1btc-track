@@ -11,6 +11,15 @@ if (!futures_schema_ready()) {
 
 if (is_post()) {
     csrf_verify();
+
+    // Reordenar (drag-and-drop): llega la secuencia de ids y se responde en JSON, sin recargar.
+    if (input('action') === 'reorder') {
+        futures_setups_reorder(array_map('intval', (array) ($_POST['ids'] ?? [])));
+        header('Content-Type: application/json');
+        echo json_encode(['ok' => true]);
+        exit;
+    }
+
     $id     = (int) ($_POST['id'] ?? 0);
     $setup  = null;
     foreach (futures_setups() as $s) {
@@ -81,18 +90,22 @@ view('header', ['pageTitle' => 'Setups', 'activeNav' => 'setups']);
         </div>
     <?php else: ?>
         <div class="table-wrap">
-            <table class="table">
+            <table class="table" id="setups-table">
                 <thead>
                 <tr>
+                    <th aria-label="Orden"></th>
                     <th>Nombre</th>
                     <th>Estado</th>
                     <th>Operaciones</th>
                     <th class="text-right">Acciones</th>
                 </tr>
                 </thead>
-                <tbody>
+                <tbody id="setups-rows" data-csrf="<?= e(csrf_token()) ?>">
                 <?php foreach ($setups as $s): $n = $usage[$s['id']] ?? 0; ?>
-                    <tr>
+                    <tr data-id="<?= $s['id'] ?>">
+                        <td class="setup-drag" data-label="Orden">
+                            <span class="drag-handle" draggable="true" title="Arrastrá para reordenar" aria-label="Arrastrá para reordenar"><i class="fa-solid fa-grip-vertical"></i></span>
+                        </td>
                         <td data-label="Nombre">
                             <form method="post" class="setup-name">
                                 <?= csrf_field() ?>
@@ -131,7 +144,16 @@ view('header', ['pageTitle' => 'Setups', 'activeNav' => 'setups']);
                 </tbody>
             </table>
         </div>
-        <p class="field-hint">Si cambiás un nombre, también cambia en las operaciones que ya lo usan. Un setup con operaciones no se puede eliminar: se desactiva y sus estadísticas se conservan.</p>
+        <p class="field-hint">Arrastrá desde <i class="fa-solid fa-grip-vertical"></i> para ordenarlos; el orden se guarda solo y es el que ven los usuarios al registrar una operación. Si cambiás un nombre, también cambia en las operaciones que ya lo usan. Un setup con operaciones no se puede eliminar: se desactiva y sus estadísticas se conservan.</p>
+        <p id="setups-order-note" class="field-hint" role="status" aria-live="polite"></p>
     <?php endif; ?>
 </section>
-<?php view('footer'); ?>
+
+<style>
+    #setups-table .setup-drag { width: 2.5rem; text-align: center; }
+    #setups-table .drag-handle { cursor: grab; color: var(--muted, #8b8f96); padding: .25rem; touch-action: none; }
+    #setups-table .drag-handle:active { cursor: grabbing; }
+    #setups-table tr.dragging { opacity: .5; }
+    #setups-order-note.is-error { color: var(--danger, #e5484d); }
+</style>
+<?php view('footer', ['extraJs' => [asset_v('js/setups-sort.js')]]); ?>
