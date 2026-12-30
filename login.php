@@ -17,7 +17,12 @@ if (is_post()) {
     $email    = input('email');
     $password = is_string($_POST['password'] ?? null) ? $_POST['password'] : '';
 
-    $result = attempt_login($email, $password);
+    if (!recaptcha_verify()) {
+        $error  = 'Confirmá que no sos un robot e intentá de nuevo.';
+        $result = ['ok' => false, 'error' => $error];
+    } else {
+        $result = attempt_login($email, $password);
+    }
     if ($result['ok']) {
         $user   = $result['user'];
         $target = take_intended_url();
@@ -66,7 +71,12 @@ view('auth_header', ['pageTitle' => 'Iniciar sesión']);
         </button>
     </div>
 
+    <?php if (recaptcha_enabled()): ?>
+        <div class="login-recaptcha" style="display:flex;justify-content:center;margin:.25rem 0 1rem"><?= recaptcha_widget() ?></div>
+    <?php endif; ?>
+
     <p class="change-pass">¿Olvidaste tu contraseña? Contactá al administrador.</p>
     <button type="submit" class="btn btn-pill">Ingresar</button>
 </form>
+<?= recaptcha_script_tag() ?>
 <?php view('auth_footer'); ?>

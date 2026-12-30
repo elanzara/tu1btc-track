@@ -54,6 +54,14 @@ return [
         ],
     ],
 
+    // reCAPTCHA v2 ("No soy un robot") en el login. Creá una clave en https://www.google.com/recaptcha/admin
+    // para el dominio del sitio. Si queda enabled => false (o sin claves), el login funciona sin captcha.
+    'recaptcha' => [
+        'enabled'  => false,
+        'site_key' => '',   // clave del sitio (pública)
+        'secret'   => '',   // clave secreta (privada; nunca al repo)
+    ],
+
     'security' => [
         'session_name'          => 'tu1btc_track_sess',
         'session_days'          => 7,      // días que dura la sesión desde que se ingresa
