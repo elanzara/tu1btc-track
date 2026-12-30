@@ -289,6 +289,21 @@ function attempt_login(string $email, string $password): array
             ->execute([password_hash($password, PASSWORD_DEFAULT), $user['id']]);
     }
 
+    // Sincroniza los mercados del usuario con sus membresías/formaciones vigentes en TU1BTC. Solo para
+    // logins validados por TU1BTC (no locales) y usuarios que no son super admin (el super admin ve todo).
+    // Habilita lo vigente y quita lo vencido; nunca borra los datos cargados. Si TU1BTC no responde,
+    // tu1btc_market_permissions() devuelve null y se dejan los permisos como están.
+    if ($check === 'ok' && $user['rol'] !== 'superadmin') {
+        $perms = tu1btc_market_permissions($email);
+        if ($perms !== null) {
+            try {
+                user_set_permissions((int) $user['id'], $perms);
+            } catch (\Throwable $e) {
+                error_log('Sync mercados TU1BTC: no se pudieron guardar los permisos de ' . $email . ': ' . $e->getMessage());
+            }
+        }
+    }
+
     login_record_attempt($email, $ip, true);
     return ['ok' => true, 'user' => $user];
 }

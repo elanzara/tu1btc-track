@@ -36,6 +36,22 @@ return [
         'password_column' => 'password',
         'active_column'   => 'active',          // booleano; '' si no hay que controlarlo
         'deleted_column'  => 'deleteAt',        // fecha de baja (vacía = vigente); '' si no existe
+
+        // Sincronización de mercados: en cada login se habilitan los mercados de la plataforma según las
+        // membresías y formaciones VIGENTES del usuario en TU1BTC (ver app/markets.php y app/tu1btc.php).
+        // Es solo lectura sobre otras bases de TU1BTC; requiere que el usuario de lectura tenga SELECT sobre
+        // membershipdb (membership_manual, member), coursesdb (inscription, valid_subscription) y la columna
+        // id de la tabla de usuarios. Si queda en false, no se toca ningún permiso.
+        'sync_markets'  => false,
+        'id_column'     => 'id',                // columna uuid del usuario (para vincular las formaciones)
+        'membership_db' => '',                  // ej. 'membershipdb' (membresías)
+        'courses_db'    => '',                  // ej. 'coursesdb' (formaciones)
+        // subscriptionId de TU1BTC → permisos de la plataforma. Un mercado sin entrada acá no habilita nada.
+        'market_map'    => [
+            // '3673a86b-9506-4adc-a088-8ce8841d4772' => ['crypto', 'crypto.futuros', 'crypto.spot'], // CRIPTOMONEDAS
+            // 'c87328e8-64d5-4ee4-a11d-6edaf002cc42' => ['americano'],                                // MERCADO AMERICANO
+            // '2cd18e6b-047d-4173-88a9-8217e2d20d70' => ['argentino'],                                // MERCADO ARGENTINO
+        ],
     ],
 
     'security' => [
