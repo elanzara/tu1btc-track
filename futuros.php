@@ -75,5 +75,5 @@ view('header', [
     <div class="fx-modal" id="fx-modal" role="dialog" aria-modal="true" hidden><div class="fx-mbox" id="fx-mbox"></div></div>
     <div class="fx-toasts" id="fx-toasts" aria-live="polite"></div>
 </div>
-<script>window.FX_BOOT = <?= json_encode($boot, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;</script>
+<script nonce="<?= e(csp_nonce()) ?>">window.FX_BOOT = <?= json_encode($boot, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;</script>
 <?php view('footer', ['extraJs' => [asset('js/futuros-compartir.js') . '?v=' . filemtime(APP_ROOT . '/assets/js/futuros-compartir.js'), asset('js/futuros.js') . '?v=' . filemtime(APP_ROOT . '/assets/js/futuros.js')]]); ?>

@@ -12,6 +12,12 @@ if (PHP_SAPI !== 'cli') {
 
 require dirname(__DIR__) . '/app/bootstrap.php';
 
+if (db_is_pgsql()) {
+    db()->exec(file_get_contents(APP_ROOT . '/database/schema_pgsql.sql'));
+    echo "Esquema actualizado.\n";
+    exit;
+}
+
 $sql = file_get_contents(APP_ROOT . '/database/schema.sql');
 $sql = preg_replace('/--.*$/m', '', $sql);
 foreach (array_filter(array_map('trim', explode(';', $sql))) as $statement) {

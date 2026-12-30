@@ -3,5 +3,9 @@ config/config.php
 # Dumps de base y logs (pueden tener datos de usuarios)
 *.sql
 !database/schema.sql
+!database/schema_pgsql.sql
 storage/*
 !storage/.htaccess
+
+# Reporte de seguridad (no se versiona ni se sube)
+/REPORTE-SEGURIDAD.md

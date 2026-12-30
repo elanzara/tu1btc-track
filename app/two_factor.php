@@ -12,7 +12,7 @@ function two_factor_set_enabled(int $userId, bool $enabled): void
 {
     db()->prepare('UPDATE users SET two_factor_enabled = ? WHERE id = ?')->execute([$enabled ? 1 : 0, $userId]);
     if (!$enabled) {
-        db()->prepare('UPDATE email_codes SET used_at = NOW() WHERE user_id = ? AND used_at IS NULL')->execute([$userId]);
+        db()->prepare('UPDATE email_codes SET used_at = ? WHERE user_id = ? AND used_at IS NULL')->execute([db_now(), $userId]);
     }
 }
 
@@ -20,15 +20,15 @@ function two_factor_set_enabled(int $userId, bool $enabled): void
 function two_factor_seconds_until_resend(int $userId, string $purpose): int
 {
     $stmt = db()->prepare(
-        'SELECT TIMESTAMPDIFF(SECOND, MAX(created_at), NOW()) FROM email_codes
-         WHERE user_id = ? AND purpose = ? AND used_at IS NULL AND expires_at > NOW()'
+        'SELECT MAX(created_at) FROM email_codes
+         WHERE user_id = ? AND purpose = ? AND used_at IS NULL AND expires_at > ?'
     );
-    $stmt->execute([$userId, $purpose]);
-    $elapsed = $stmt->fetchColumn();
-    if ($elapsed === null || $elapsed === false) {
+    $stmt->execute([$userId, $purpose, db_now()]);
+    $last = $stmt->fetchColumn();
+    if (!$last) {
         return 0;
     }
-    return max(0, (int) config('two_factor.resend_cooldown_seconds', 60) - (int) $elapsed);
+    return max(0, (int) config('two_factor.resend_cooldown_seconds', 60) - (time() - strtotime($last)));
 }
 
 /**
@@ -46,22 +46,22 @@ function two_factor_issue_code(array $user, string $purpose): array
 
     $window = (int) config('two_factor.window_minutes', 15);
     $stmt = db()->prepare(
-        'SELECT COUNT(*) FROM email_codes WHERE user_id = ? AND created_at >= NOW() - INTERVAL ? MINUTE'
+        'SELECT COUNT(*) FROM email_codes WHERE user_id = ? AND created_at >= ?'
     );
-    $stmt->execute([$userId, $window]);
+    $stmt->execute([$userId, db_now(-$window * 60)]);
     if ((int) $stmt->fetchColumn() >= (int) config('two_factor.max_codes_per_window', 5)) {
         return ['ok' => false, 'error' => "Se enviaron demasiados códigos. Probá nuevamente en $window minutos."];
     }
 
-    db()->prepare('UPDATE email_codes SET used_at = NOW() WHERE user_id = ? AND purpose = ? AND used_at IS NULL')
-        ->execute([$userId, $purpose]);
+    db()->prepare('UPDATE email_codes SET used_at = ? WHERE user_id = ? AND purpose = ? AND used_at IS NULL')
+        ->execute([db_now(), $userId, $purpose]);
 
     $code = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
     $ttl  = (int) config('two_factor.code_ttl_minutes', 10);
 
     db()->prepare(
-        'INSERT INTO email_codes (user_id, purpose, code_hash, expires_at, ip) VALUES (?, ?, ?, NOW() + INTERVAL ? MINUTE, ?)'
-    )->execute([$userId, $purpose, password_hash($code, PASSWORD_DEFAULT), $ttl, client_ip()]);
+        'INSERT INTO email_codes (user_id, purpose, code_hash, expires_at, ip, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+    )->execute([$userId, $purpose, password_hash($code, PASSWORD_DEFAULT), db_now($ttl * 60), client_ip(), db_now()]);
     $codeId = (int) db()->lastInsertId();
 
     [$subject, $html, $text] = two_factor_email($user, $code, $purpose, $ttl);
@@ -85,10 +85,10 @@ function two_factor_verify_code(int $userId, string $purpose, string $code): arr
 
     $stmt = db()->prepare(
         'SELECT id, code_hash, attempts FROM email_codes
-         WHERE user_id = ? AND purpose = ? AND used_at IS NULL AND expires_at > NOW()
+         WHERE user_id = ? AND purpose = ? AND used_at IS NULL AND expires_at > ?
          ORDER BY id DESC LIMIT 1'
     );
-    $stmt->execute([$userId, $purpose]);
+    $stmt->execute([$userId, $purpose, db_now()]);
     $row = $stmt->fetch();
 
     if (!$row) {
@@ -100,12 +100,12 @@ function two_factor_verify_code(int $userId, string $purpose, string $code): arr
     db()->prepare('UPDATE email_codes SET attempts = ? WHERE id = ?')->execute([$attempts, $row['id']]);
 
     if (password_verify($code, $row['code_hash'])) {
-        db()->prepare('UPDATE email_codes SET used_at = NOW() WHERE id = ?')->execute([$row['id']]);
+        db()->prepare('UPDATE email_codes SET used_at = ? WHERE id = ?')->execute([db_now(), $row['id']]);
         return ['ok' => true];
     }
 
     if ($attempts >= $max) {
-        db()->prepare('UPDATE email_codes SET used_at = NOW() WHERE id = ?')->execute([$row['id']]);
+        db()->prepare('UPDATE email_codes SET used_at = ? WHERE id = ?')->execute([db_now(), $row['id']]);
         return ['ok' => false, 'error' => 'Demasiados intentos con este código. Pedí uno nuevo.'];
     }
 

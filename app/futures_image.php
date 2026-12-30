@@ -65,8 +65,8 @@ function futures_image_enabled(): bool
 
 function futures_image_reads_today(int $userId): int
 {
-    $stmt = db()->prepare('SELECT COUNT(*) FROM futures_image_reads WHERE user_id = ? AND created_at >= CURDATE()');
-    $stmt->execute([$userId]);
+    $stmt = db()->prepare('SELECT COUNT(*) FROM futures_image_reads WHERE user_id = ? AND created_at >= ?');
+    $stmt->execute([$userId, date('Y-m-d 00:00:00')]);
     return (int) $stmt->fetchColumn();
 }
 

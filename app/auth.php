@@ -149,8 +149,8 @@ function login_user(array $user): void
     $_SESSION['auth_version']  = (int) $user['auth_version'];
     $_SESSION['login_at']      = time();
 
-    db()->prepare('UPDATE users SET ultimo_login_at = NOW(), ultimo_login_ip = ? WHERE id = ?')
-        ->execute([client_ip(), $user['id']]);
+    db()->prepare('UPDATE users SET ultimo_login_at = ?, ultimo_login_ip = ? WHERE id = ?')
+        ->execute([db_now(), client_ip(), $user['id']]);
 }
 
 /** Limpia la sesión pero la mantiene viva (con nuevo id) para poder mostrar mensajes flash. */
@@ -197,8 +197,24 @@ function login_record_attempt(string $email, string $ip, bool $success): void
 
     // Limpieza ocasional de registros viejos.
     if (random_int(1, 100) === 1) {
-        db()->exec('DELETE FROM login_attempts WHERE created_at < NOW() - INTERVAL 30 DAY');
+        db()->prepare('DELETE FROM login_attempts WHERE created_at < ?')->execute([db_now(-30 * 86400)]);
     }
+}
+
+/**
+ * Comprueba la contraseña: primero en TU1BTC y, solo si el email no existe ahí, en la plataforma.
+ * Así una contraseña vieja de la plataforma no sirve para saltear la de TU1BTC.
+ * Devuelve 'ok' (clave de TU1BTC), 'local' (clave de la plataforma), 'bad' o 'error' (TU1BTC no responde).
+ */
+function check_password(string $email, string $password, ?array $user): string
+{
+    $external = tu1btc_check($email, $password);
+    if (in_array($external, ['ok', 'bad', 'error'], true)) {
+        return $external;
+    }
+    // Si el usuario no existe se verifica igual contra un hash ficticio para no revelar por tiempo de respuesta.
+    $hash = $user['password_hash'] ?? '$2y$10$jDUn0R1ZA6LC/HVQI3EUqOWh8bp.iICkdc1MXk6THp0ZSJfHIbLIq';
+    return password_verify($password, $hash) && $user !== null ? 'local' : 'bad';
 }
 
 /**
@@ -218,22 +234,36 @@ function attempt_login(string $email, string $password): array
         return ['ok' => false, 'error' => "Demasiados intentos fallidos. Probá nuevamente en $minutes minutos."];
     }
 
-    $user = user_find_by_email($email);
-    // Si el usuario no existe se verifica igual contra un hash ficticio para no revelar por tiempo de respuesta.
-    $hash  = $user['password_hash'] ?? '$2y$10$jDUn0R1ZA6LC/HVQI3EUqOWh8bp.iICkdc1MXk6THp0ZSJfHIbLIq';
-    $valid = password_verify($password, $hash) && $user !== null;
+    $user  = user_find_by_email($email);
+    $check = check_password($email, $password, $user);
 
-    if (!$valid) {
+    if ($check === 'error') {
+        return ['ok' => false, 'error' => 'No pudimos comprobar tu cuenta de TU1BTC. Probá nuevamente en unos minutos.'];
+    }
+
+    // Un único mensaje para todo fallo de credenciales (clave incorrecta, cuenta no cargada en la
+    // plataforma o usuario desactivado): no revela si el email existe ni en qué estado está, para evitar
+    // que alguien enumere usuarios. El motivo real queda en el log del servidor.
+    $genericError = 'Email o contraseña incorrectos.';
+
+    if ($check === 'bad') {
         login_record_attempt($email, $ip, false);
-        return ['ok' => false, 'error' => 'Email o contraseña incorrectos.'];
+        return ['ok' => false, 'error' => $genericError];
+    }
+    if ($user === null) {
+        // La clave de TU1BTC es correcta, pero solo entran los usuarios cargados en la plataforma.
+        login_record_attempt($email, $ip, false);
+        error_log('Login: cuenta de TU1BTC sin habilitar en la plataforma: ' . $email);
+        return ['ok' => false, 'error' => $genericError];
     }
 
     if (!(int) $user['activo']) {
         login_record_attempt($email, $ip, false);
-        return ['ok' => false, 'error' => 'Tu usuario está desactivado. Contactá al administrador.'];
+        error_log('Login: usuario desactivado intentó ingresar: ' . $email);
+        return ['ok' => false, 'error' => $genericError];
     }
 
-    if (password_needs_rehash($user['password_hash'], PASSWORD_DEFAULT)) {
+    if ($check === 'local' && password_needs_rehash($user['password_hash'], PASSWORD_DEFAULT)) {
         db()->prepare('UPDATE users SET password_hash = ? WHERE id = ?')
             ->execute([password_hash($password, PASSWORD_DEFAULT), $user['id']]);
     }

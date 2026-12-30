@@ -14,7 +14,7 @@
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@300..800&family=Inter:wght@200..700&display=swap">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.6.0/css/all.min.css">
     <link rel="stylesheet" href="<?= e(asset_v('css/app.css')) ?>">
-    <script>try{if(localStorage.getItem('theme')==='dark')document.documentElement.classList.add('dark')}catch(e){}</script>
+    <script nonce="<?= e(csp_nonce()) ?>">try{if(localStorage.getItem('theme')==='dark')document.documentElement.classList.add('dark')}catch(e){}</script>
     <?php view('pwa_head'); ?>
 </head>
 <body class="login-page" style="background-image: url('<?= e(asset('img/login-bg.png')) ?>');">

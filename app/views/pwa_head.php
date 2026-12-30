@@ -4,4 +4,4 @@
     <meta name="apple-mobile-web-app-title" content="TU1BTC">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="theme-color" content="#ffffff" id="theme-color">
-    <script>if(document.documentElement.classList.contains('dark'))document.getElementById('theme-color').content='#1e1e1e'</script>
+    <script nonce="<?= e(csp_nonce()) ?>">if(document.documentElement.classList.contains('dark'))document.getElementById('theme-color').content='#1e1e1e'</script>

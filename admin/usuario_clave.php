@@ -39,6 +39,9 @@ view('header', ['pageTitle' => 'Cambiar contraseña', 'activeNav' => 'usuarios']
 </div>
 
 <section class="card card-narrow">
+    <?php if (tu1btc_manages($target['email'])): ?>
+        <div class="alert alert-info"><span>Este usuario ingresa con su contraseña de TU1BTC. La que guardes acá no le va a servir para entrar.</span></div>
+    <?php endif; ?>
     <form method="post" class="form" novalidate>
         <?= csrf_field() ?>
         <?php view('password_fields', ['error' => $error, 'withGenerator' => true]); ?>

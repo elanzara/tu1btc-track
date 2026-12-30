@@ -6,9 +6,12 @@ $user = require_login();
 // Las estadísticas de usuarios solo las ve el super admin; el usuario final no.
 $stats = null;
 if (is_superadmin($user)) {
-    $stats = db()->query(
-        'SELECT COUNT(*) AS total, SUM(activo = 1) AS activos, SUM(ultimo_login_at >= NOW() - INTERVAL 7 DAY) AS recientes FROM users'
-    )->fetch();
+    $stmt = db()->prepare(
+        'SELECT COUNT(*) AS total, SUM(CASE WHEN activo = 1 THEN 1 ELSE 0 END) AS activos,
+                SUM(CASE WHEN ultimo_login_at >= ? THEN 1 ELSE 0 END) AS recientes FROM users'
+    );
+    $stmt->execute([db_now(-7 * 86400)]);
+    $stats = $stmt->fetch();
 }
 
 view('header', ['pageTitle' => 'Inicio', 'activeNav' => 'inicio']);

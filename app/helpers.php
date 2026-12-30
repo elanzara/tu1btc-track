@@ -24,6 +24,16 @@ function e(mixed $value): string
     return htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 }
 
+/** Nonce único por pedido para los scripts en línea (lo usa la cabecera Content-Security-Policy). */
+function csp_nonce(): string
+{
+    static $nonce = null;
+    if ($nonce === null) {
+        $nonce = base64_encode(random_bytes(16));
+    }
+    return $nonce;
+}
+
 function url(string $path = ''): string
 {
     return rtrim(config('app.base_url'), '/') . '/' . ltrim($path, '/');

@@ -66,7 +66,7 @@ function futures_schema_ready(): bool
             db()->query('SELECT s.id, t.setups, t.charts FROM futures_setups s, futures_trades t LIMIT 0');
             $ready = true;
         } catch (PDOException $ex) {
-            if (!in_array($ex->getCode(), ['42S02', '42S22'], true)) {   // tabla o columna inexistente
+            if (!in_array($ex->getCode(), ['42S02', '42S22', '42P01', '42703'], true)) {   // tabla o columna inexistente (MySQL y PostgreSQL)
                 throw $ex;
             }
             $ready = false;
@@ -85,7 +85,7 @@ function futures_setups(): array
         'id'     => (int) $s['id'],
         'name'   => $s['name'],
         'active' => (bool) $s['active'],
-    ], db()->query('SELECT id, name, active FROM futures_setups ORDER BY name')->fetchAll());
+    ], db()->query('SELECT id, name, active FROM futures_setups ORDER BY LOWER(name)')->fetchAll());
 }
 
 /** Cantidad de operaciones que usan cada setup: [id => cantidad]. */
@@ -110,8 +110,8 @@ function futures_setup_save(?int $id, string $name): ?string
     if (mb_strlen($name) > 40) {
         return 'El nombre del setup puede tener hasta 40 caracteres.';
     }
-    $dup = db()->prepare('SELECT 1 FROM futures_setups WHERE name = ? AND id <> ?');
-    $dup->execute([$name, $id ?? 0]);
+    $dup = db()->prepare('SELECT 1 FROM futures_setups WHERE LOWER(name) = ? AND id <> ?');
+    $dup->execute([mb_strtolower($name), $id ?? 0]);
     if ($dup->fetchColumn()) {
         return 'Ya existe un setup con ese nombre.';
     }
@@ -300,8 +300,8 @@ function futures_account_name_check(int $userId, string $name, ?int $exceptId = 
     if ($name === '') {
         $e[] = 'Poné un nombre a la bitácora (ej. "Cuenta real" o "Reto 20 → 500").';
     } else {
-        $stmt = db()->prepare('SELECT COUNT(*) FROM futures_accounts WHERE user_id = ? AND name = ? AND id <> ?');
-        $stmt->execute([$userId, $name, $exceptId ?? 0]);
+        $stmt = db()->prepare('SELECT COUNT(*) FROM futures_accounts WHERE user_id = ? AND LOWER(name) = ? AND id <> ?');
+        $stmt->execute([$userId, mb_strtolower($name), $exceptId ?? 0]);
         if ($stmt->fetchColumn()) {
             $e[] = 'Ya tenés una bitácora con ese nombre.';
         }
@@ -599,25 +599,26 @@ function futures_trade_save(int $userId, int $accountId, array $in): array
         $keepOldSetup ? $old['setup'] : null, $setups ? json_encode($setups) : null, $notes, $charts ? json_encode($charts) : null,
     ];
 
-    $new = ', setups = ?, notes = ?, charts = ?';
+    $new = ['setups', 'notes', 'charts'];
     if (!futures_schema_ready()) {
-        $new = ', notes = ?';
+        $new = ['notes'];
         unset($row[14], $row[16]);   // setups y charts
         $row = array_values($row);
     }
-    $set = 'traded_at = ?, asset = ?, side = ?, cap_ref = ?, margin = ?, leverage = ?, entry_price = ?, stop_loss = ?, result = ?,
-            pnl = ?, risk_usd = ?, followed_plan = ?, broken_rules = ?, setup = ?' . $new;
+    $cols = ['traded_at', 'asset', 'side', 'cap_ref', 'margin', 'leverage', 'entry_price', 'stop_loss', 'result',
+             'pnl', 'risk_usd', 'followed_plan', 'broken_rules', 'setup', ...$new];
 
     try {
         if ($id) {
             db()->prepare(
-                'UPDATE futures_trades SET ' . $set . ' WHERE id = ? AND user_id = ? AND account_id = ?'
+                'UPDATE futures_trades SET ' . implode(' = ?, ', $cols) . ' = ? WHERE id = ? AND user_id = ? AND account_id = ?'
             )->execute([...$row, $id, $userId, $accountId]);
             array_map('futures_chart_unlink', array_diff($oldCharts, $charts));
             return [[], $id];
         }
         db()->prepare(
-            'INSERT INTO futures_trades SET ' . $set . ', user_id = ?, account_id = ?'
+            'INSERT INTO futures_trades (' . implode(', ', $cols) . ', user_id, account_id)
+             VALUES (' . implode(', ', array_fill(0, count($cols) + 2, '?')) . ')'
         )->execute([...$row, $userId, $accountId]);
         return [[], (int) db()->lastInsertId()];
     } catch (Throwable $ex) {

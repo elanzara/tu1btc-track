@@ -34,7 +34,8 @@ if ($error = validate_password($password, $password)) {
     exit(1);
 }
 
-// 1. Base de datos
+// 1. Base de datos (en PostgreSQL tiene que estar creada de antes)
+if (!db_is_pgsql()) {
 $server = new PDO(
     sprintf('mysql:host=%s;port=%d;charset=utf8mb4', config('db.host'), config('db.port')),
     config('db.user'),
@@ -44,12 +45,17 @@ $server = new PDO(
 $dbName = str_replace('`', '', config('db.name'));
 $server->exec("CREATE DATABASE IF NOT EXISTS `$dbName` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
 echo "Base `$dbName` lista.\n";
+}
 
 // 2. Tablas
+if (db_is_pgsql()) {
+    db()->exec(file_get_contents(APP_ROOT . '/database/schema_pgsql.sql'));
+} else {
 $sql = file_get_contents(APP_ROOT . '/database/schema.sql');
 $sql = preg_replace('/^\s*--.*$/m', '', $sql);
 foreach (array_filter(array_map('trim', explode(';', $sql))) as $statement) {
     db()->exec($statement);
+}
 }
 echo "Tablas creadas.\n";
 

@@ -68,8 +68,8 @@ function futures_feedback_boot(array $user): ?array
 /** Marca como leídos los mensajes; con $upTo, solo hasta ese id (los que el usuario llegó a ver). */
 function feedback_mark_read(int $userId, ?int $upTo = null): void
 {
-    db()->prepare('UPDATE user_feedback SET read_at = NOW() WHERE user_id = ? AND read_at IS NULL AND id <= ?')
-        ->execute([$userId, $upTo ?? PHP_INT_MAX]);
+    db()->prepare('UPDATE user_feedback SET read_at = ? WHERE user_id = ? AND read_at IS NULL AND id <= ?')
+        ->execute([db_now(), $userId, $upTo ?? PHP_INT_MAX]);
 }
 
 /** Lo ve en la app: usuarios comunes y el usuario que el super admin está viendo. */

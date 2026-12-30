@@ -5,6 +5,7 @@ $user          = require_login();
 $userId        = (int) $user['id'];
 $passwordError = null;
 $twoFaError    = null;
+$tu1btcAccount  = tu1btc_manages($user['email']);   // la contraseña es la de TU1BTC: acá no se cambia
 $postedPassword = fn (string $key) => is_string($_POST[$key] ?? null) ? $_POST[$key] : '';
 
 if (is_post()) {
@@ -16,6 +17,10 @@ if (is_post()) {
 
     switch (input('action')) {
         case 'password':
+            if ($tu1btcAccount) {
+                flash('error', 'Tu contraseña es la de TU1BTC: cambiala desde tu cuenta de TU1BTC.');
+                redirect('perfil.php');
+            }
             $current  = $postedPassword('current_password');
             $password = $postedPassword('password');
             $confirm  = $postedPassword('password_confirm');
@@ -67,8 +72,9 @@ if (is_post()) {
             redirect('perfil.php#seguridad');
 
         case '2fa_disable':
-            if (!password_verify($postedPassword('disable_password'), $user['password_hash'])) {
-                $twoFaError = 'La contraseña no es correcta.';
+            $check = check_password($user['email'], $postedPassword('disable_password'), $user);
+            if (!in_array($check, ['ok', 'local'], true)) {
+                $twoFaError = $check === 'error' ? 'No pudimos comprobar tu contraseña. Probá en unos minutos.' : 'La contraseña no es correcta.';
                 break;
             }
             two_factor_set_enabled($userId, false);
@@ -174,6 +180,9 @@ view('header', ['pageTitle' => 'Mi perfil']);
 
     <section class="card">
         <h2 class="card-title"><i class="fa-solid fa-key"></i> Cambiar contraseña</h2>
+        <?php if ($tu1btcAccount): ?>
+        <p class="muted">Ingresás con tu cuenta de TU1BTC. Para cambiar la contraseña, hacelo desde TU1BTC.</p>
+        <?php else: ?>
         <form method="post" class="form" novalidate>
             <?= csrf_field() ?>
             <input type="hidden" name="action" value="password">
@@ -190,6 +199,7 @@ view('header', ['pageTitle' => 'Mi perfil']);
                 <button type="submit" class="btn btn-pill">Guardar contraseña</button>
             </div>
         </form>
+        <?php endif; ?>
     </section>
 </div>
 <?php view('footer'); ?>

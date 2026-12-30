@@ -12,12 +12,30 @@ return [
     ],
 
     'db' => [
+        'driver'  => 'mysql',                   // mysql | pgsql (PostgreSQL: puerto 5432; charset no se usa)
         'host'    => '127.0.0.1',
         'port'    => 3306,
         'name'    => 'tu1btc_track',
         'user'    => 'root',
         'pass'    => '',
         'charset' => 'utf8mb4',
+    ],
+
+    // Login con la cuenta de TU1BTC (base PostgreSQL aparte, solo lectura). Primero se comprueba ahí;
+    // si el email no existe en TU1BTC, vale la contraseña de la plataforma.
+    'tu1btc' => [
+        'enabled'         => false,
+        'host'            => '127.0.0.1',
+        'port'            => 5432,
+        'name'            => '',
+        'user'            => '',                // usuario con permiso solo de lectura (SELECT)
+        'pass'            => '',
+        'sslmode'         => '',                // 'require' si la base está en otro servidor
+        'table'           => 'users',
+        'email_column'    => 'email',
+        'password_column' => 'password',
+        'active_column'   => 'active',          // booleano; '' si no hay que controlarlo
+        'deleted_column'  => 'deleteAt',        // fecha de baja (vacía = vigente); '' si no existe
     ],
 
     'security' => [

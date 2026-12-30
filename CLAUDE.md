@@ -39,6 +39,12 @@ Ver `README.md` para instalación local, estructura de carpetas y seguridad.
   Si se toma una página de referencia, copiar solo el formato/layout, nunca su look.
 - CSS/JS se incluyen con `asset_v()` (cache-busting); usarlo también en archivos nuevos.
 - Formularios con token CSRF (`app/csrf.php`); salida escapada con `e()`.
+- La base puede ser MySQL o PostgreSQL (`db.driver` en config.php). Las consultas tienen que servir para las dos: fechas con `db_now()`,
+  sin funciones propias de un motor. Todo cambio de `schema.sql` va también en `schema_pgsql.sql`.
+- Login: si `tu1btc.enabled`, primero se comprueba la contraseña en la base de TU1BTC (`app/tu1btc.php`, solo lectura) y, si el email
+  no existe ahí, en la plataforma. Solo entran usuarios cargados en la plataforma. Las cuentas de TU1BTC inactivas o eliminadas no entran.
+- Servidor nuevo (en preparación): https://track.tu1btc.com, nginx + PHP-FPM 8.2 + PostgreSQL 14. nginx no lee `.htaccess`: toda carpeta
+  privada nueva se bloquea también en `install/nginx-track.conf`.
 - Cambios de base: agregar en `database/schema.sql` (`CREATE TABLE IF NOT EXISTS`) y, si son columnas
   nuevas en tablas existentes, en el array de `install/migrate.php`.
 

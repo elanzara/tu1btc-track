@@ -38,8 +38,8 @@ function users_search(string $query, int $page, int $perPage): array
     $where  = '';
     $params = [];
     if ($query !== '') {
-        $like   = '%' . addcslashes($query, '%_\\') . '%';
-        $where  = 'WHERE nombre LIKE :q1 OR apellido LIKE :q2 OR email LIKE :q3';
+        $like   = '%' . addcslashes(mb_strtolower($query), '%_\\') . '%';
+        $where  = 'WHERE LOWER(nombre) LIKE :q1 OR LOWER(apellido) LIKE :q2 OR email LIKE :q3';
         $params = [':q1' => $like, ':q2' => $like, ':q3' => $like];
     }
 

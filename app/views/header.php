@@ -29,7 +29,7 @@ $brBadge = $brN ? '<span class="nav-count red" title="' . $brN . ' incumpliendo 
     <?php foreach ($extraCss ?? [] as $css): ?>
         <link rel="stylesheet" href="<?= e($css) ?>">
     <?php endforeach; ?>
-    <script>try{if(localStorage.getItem('theme')==='dark')document.documentElement.classList.add('dark')}catch(e){}</script>
+    <script nonce="<?= e(csp_nonce()) ?>">try{if(localStorage.getItem('theme')==='dark')document.documentElement.classList.add('dark')}catch(e){}</script>
     <?php view('pwa_head'); ?>
 </head>
 <body<?= !empty($bodyClass) ? ' class="' . e($bodyClass) . '"' : '' ?>>
