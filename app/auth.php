@@ -251,10 +251,31 @@ function attempt_login(string $email, string $password): array
         return ['ok' => false, 'error' => $genericError];
     }
     if ($user === null) {
-        // La clave de TU1BTC es correcta, pero solo entran los usuarios cargados en la plataforma.
-        login_record_attempt($email, $ip, false);
-        error_log('Login: cuenta de TU1BTC sin habilitar en la plataforma: ' . $email);
-        return ['ok' => false, 'error' => $genericError];
+        // La clave de TU1BTC es correcta y el usuario todavía no está en la plataforma: se da de alta
+        // automáticamente en su primer ingreso. Solo las cuentas ACTIVAS y no eliminadas de TU1BTC llegan
+        // hasta acá (las inactivas o eliminadas no validan la contraseña), así no se trasladan las de baja.
+        // La contraseña local es aleatoria porque la real siempre la valida TU1BTC; el nombre es provisorio
+        // (lo puede completar el usuario en su perfil o el super admin).
+        $nombre = explode('@', $email)[0];
+        try {
+            user_create([
+                'nombre'   => $nombre,
+                'apellido' => '',
+                'email'    => $email,
+                'rol'      => 'usuario',
+                'activo'   => 1,
+            ], bin2hex(random_bytes(32)));
+            error_log('Login: alta automática de cuenta de TU1BTC en la plataforma: ' . $email);
+        } catch (\Throwable $e) {
+            // Puede fallar si dos ingresos simultáneos la crean a la vez: se reintenta buscándola abajo.
+            error_log('Login: el alta automática falló para ' . $email . ': ' . $e->getMessage());
+        }
+
+        $user = user_find_by_email($email);
+        if ($user === null) {
+            login_record_attempt($email, $ip, false);
+            return ['ok' => false, 'error' => $genericError];
+        }
     }
 
     if (!(int) $user['activo']) {
